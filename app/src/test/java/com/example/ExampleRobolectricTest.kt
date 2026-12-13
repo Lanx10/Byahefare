@@ -61,8 +61,6 @@ class ExampleRobolectricTest {
         val saveZeroRes = repository.savePlace(
             editingId = null,
             placeName = "Origin Terminal Zero",
-            municipalityCity = "Manila",
-            province = "Metro Manila",
             registeredKm = BigDecimal("00"),
             description = "00 KM origin marker",
             isActive = true
@@ -173,5 +171,109 @@ class ExampleRobolectricTest {
         assertEquals("Discounted", ticket.passengerCategoryName)
         assertTrue(ticket.discountSummarySnapshot.contains("0.40/KM"))
     }
+
+    @Test
+    fun `trip grouping tracks all tickets per trip, calculates total gross, and preserves trips in backup`() = runTest {
+        repository.ensureInitialized()
+        val cfg = repository.fareConfig.first()
+
+        // Create two trips
+        val tripAId = repository.saveTrip(null, "Trip Alpha", "Morning bus").getOrThrow()
+        val tripBId = repository.saveTrip(null, "Trip Beta", "Afternoon bus").getOrThrow()
+
+        val calc1 = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = 1L,
+                routeName = "Pasay City – Lingayen",
+                originPlaceId = 3L,
+                originName = "Dau",
+                originSequence = 2,
+                originKm = BigDecimal("90.00"),
+                destinationPlaceId = 6L,
+                destinationName = "Lingayen",
+                destinationSequence = 5,
+                destinationKm = BigDecimal("220.00"),
+                effectiveRatePerKm = BigDecimal("1.50"),
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                roundingMethod = cfg.roundingMethod,
+                passengerCategoryName = "Regular",
+                isDiscountApplied = false,
+                discountPerKm = cfg.discountPerKm,
+                passengerCount = 1
+            )
+        ) as FareCalculationResult.Valid
+
+        val calc2 = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = 1L,
+                routeName = "Pasay City – Lingayen",
+                originPlaceId = 3L,
+                originName = "Dau",
+                originSequence = 2,
+                originKm = BigDecimal("90.00"),
+                destinationPlaceId = 6L,
+                destinationName = "Lingayen",
+                destinationSequence = 5,
+                destinationKm = BigDecimal("220.00"),
+                effectiveRatePerKm = BigDecimal("1.50"),
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                roundingMethod = cfg.roundingMethod,
+                passengerCategoryName = "Regular",
+                isDiscountApplied = false,
+                discountPerKm = cfg.discountPerKm,
+                passengerCount = 2
+            )
+        ) as FareCalculationResult.Valid
+
+        val t1 = repository.issueTicket(calc1, 3L, 6L, cfg, tripId = tripAId).getOrThrow()
+        val t2 = repository.issueTicket(calc2, 3L, 6L, cfg, tripId = tripAId).getOrThrow()
+        val t3 = repository.issueTicket(calc1, 3L, 6L, cfg, tripId = tripBId).getOrThrow()
+
+        assertEquals(tripAId, t1.tripId)
+        assertEquals("Trip Alpha", t1.tripNameSnapshot)
+        assertEquals(tripBId, t3.tripId)
+
+        val tripsWithTickets = repository.allTripsWithTickets.first()
+        val tripA = tripsWithTickets.first { it.trip.tripId == tripAId }
+        val tripB = tripsWithTickets.first { it.trip.tripId == tripBId }
+
+        assertEquals(2, tripA.ticketCount)
+        assertEquals(3, tripA.totalPassengers)
+        assertEquals(t1.totalAmount.add(t2.totalAmount), tripA.totalGross)
+        assertEquals(1, tripB.ticketCount)
+        assertEquals(t3.totalAmount, tripB.totalGross)
+
+        // Backup includes trips and preserves them on restore
+        val json = repository.exportBackupJson().getOrThrow()
+        val preview = BackupSerializer.parseAndValidate(json).getOrThrow()
+        assertTrue(preview.tripsCount >= 3)
+        assertEquals(3, preview.ticketsCount)
+
+        // Delete Trip Alpha and verify its tickets are removed while Trip Beta remains
+        repository.deleteTrip(tripAId).getOrThrow()
+        val remainingTickets = repository.allTickets.first()
+        assertEquals(1, remainingTickets.size)
+        assertEquals(tripBId, remainingTickets.first().tripId)
+
+        // Restore snapshot and confirm Trip Alpha + all 3 tickets return
+        repository.restoreFromBackup(preview.payload).getOrThrow()
+        val restoredTrips = repository.allTripsWithTickets.first()
+        val restoredAlpha = restoredTrips.first { it.trip.tripName == "Trip Alpha" }
+        assertEquals(2, restoredAlpha.ticketCount)
+        assertEquals(t1.totalAmount.add(t2.totalAmount), restoredAlpha.totalGross)
+    }
+
+    @Test
+    fun `seeded fare config uses 60 minimum fare in 21 km with 2_78 regular and 2_22 discounted`() = runTest {
+        repository.ensureInitialized()
+        val cfg = repository.fareConfig.first()
+        assertEquals(BigDecimal("2.78"), cfg.defaultPesoPerKm)
+        assertEquals(BigDecimal("0.56"), cfg.discountPerKm)
+        assertEquals(BigDecimal("60.00"), cfg.minimumFare)
+        assertEquals(BigDecimal("21.00"), cfg.minimumKm)
+    }
 }
+
 

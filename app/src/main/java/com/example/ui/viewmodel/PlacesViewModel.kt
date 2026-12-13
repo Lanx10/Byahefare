@@ -79,8 +79,6 @@ class PlacesViewModel(private val repository: TransitRepository) : ViewModel() {
     fun savePlace(
         editingId: Long?,
         placeName: String,
-        municipalityCity: String,
-        province: String,
         kmText: String,
         description: String,
         isActive: Boolean,
@@ -95,8 +93,8 @@ class PlacesViewModel(private val repository: TransitRepository) : ViewModel() {
             repository.savePlace(
                 editingId = editingId,
                 placeName = placeName,
-                municipalityCity = municipalityCity,
-                province = province,
+                municipalityCity = "",
+                province = "",
                 registeredKm = parsedKm,
                 description = description,
                 isActive = isActive

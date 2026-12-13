@@ -15,9 +15,10 @@ object DatabaseSeeder {
             configDao.upsertConfig(
                 FareConfigEntity(
                     configId = 1,
-                    defaultPesoPerKm = BigDecimal("1.50"),
-                    discountPerKm = BigDecimal("0.30"),
-                    minimumFare = BigDecimal("15.00"),
+                    defaultPesoPerKm = BigDecimal("2.78"),
+                    discountPerKm = BigDecimal("0.56"),
+                    minimumFare = BigDecimal("60.00"),
+                    minimumKm = BigDecimal("21.00"),
                     roundingMethod = RoundingMethod.NEAREST_PESO,
                     currencyCode = "PHP",
                     currencySymbol = "₱",
@@ -55,6 +56,20 @@ object DatabaseSeeder {
                         isActive = true,
                         isDefault = false
                     )
+                )
+            )
+        }
+
+        val tripDao = database.tripDao()
+        if (tripDao.getAllTripsSync().isEmpty()) {
+            val now = System.currentTimeMillis()
+            tripDao.insertTrip(
+                TripEntity(
+                    tripName = "Trip 1",
+                    notes = "Default active trip",
+                    isActive = true,
+                    createdAt = now,
+                    updatedAt = now
                 )
             )
         }

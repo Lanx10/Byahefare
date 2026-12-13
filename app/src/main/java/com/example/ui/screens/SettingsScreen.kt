@@ -56,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -82,8 +83,9 @@ fun SettingsScreen(
     uiState: SettingsUiState,
     onSaveFareConfig: (
         defaultRateText: String,
-        discountPerKmText: String,
+        discountedRateText: String,
         minimumFareText: String,
+        minimumKmText: String,
         roundingMethod: RoundingMethod,
         companyName: String,
         ticketPrefix: String,
@@ -103,14 +105,24 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val computedDiscountedInitial = remember(uiState.config) {
+        uiState.config.defaultPesoPerKm
+            .subtract(uiState.config.discountPerKm)
+            .max(java.math.BigDecimal.ZERO)
+            .toPlainString()
+    }
+
     var defaultRateText by remember(uiState.config) {
         mutableStateOf(uiState.config.defaultPesoPerKm.toPlainString())
     }
-    var discountPerKmText by remember(uiState.config) {
-        mutableStateOf(uiState.config.discountPerKm.toPlainString())
+    var discountedRateText by remember(uiState.config) {
+        mutableStateOf(computedDiscountedInitial)
     }
     var minFareText by remember(uiState.config) {
         mutableStateOf(uiState.config.minimumFare.toPlainString())
+    }
+    var minKmText by remember(uiState.config) {
+        mutableStateOf(uiState.config.minimumKm.stripTrailingZeros().toPlainString())
     }
     var roundingMethod by remember(uiState.config) {
         mutableStateOf(uiState.config.roundingMethod)
@@ -133,8 +145,12 @@ fun SettingsScreen(
 
     LaunchedEffect(uiState.config) {
         defaultRateText = uiState.config.defaultPesoPerKm.toPlainString()
-        discountPerKmText = uiState.config.discountPerKm.toPlainString()
+        discountedRateText = uiState.config.defaultPesoPerKm
+            .subtract(uiState.config.discountPerKm)
+            .max(java.math.BigDecimal.ZERO)
+            .toPlainString()
         minFareText = uiState.config.minimumFare.toPlainString()
+        minKmText = uiState.config.minimumKm.stripTrailingZeros().toPlainString()
         roundingMethod = uiState.config.roundingMethod
         companyName = uiState.config.companyName
         ticketPrefix = uiState.config.ticketPrefix
@@ -230,11 +246,19 @@ fun SettingsScreen(
                                 )
                             }
 
+                            val regVal = defaultRateText.trim().toBigDecimalOrNull()
+                            val discVal = discountedRateText.trim().toBigDecimalOrNull()
+                            val discountDiffLabel = if (regVal != null && discVal != null && regVal >= discVal) {
+                                "Discount: -${MoneyFormatter.formatCurrency(regVal.subtract(discVal), uiState.config.currencySymbol)}/KM"
+                            } else {
+                                "Discounted fare per KM"
+                            }
+
                             if (isNarrow) {
                                 OutlinedTextField(
                                     value = defaultRateText,
                                     onValueChange = { defaultRateText = it },
-                                    label = { Text("Default ₱/KM *") },
+                                    label = { Text("Regular Fare (₱/KM) *") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
                                     modifier = Modifier
@@ -242,48 +266,17 @@ fun SettingsScreen(
                                         .testTag("settings_default_rate_input")
                                 )
                                 OutlinedTextField(
-                                    value = discountPerKmText,
-                                    onValueChange = { discountPerKmText = it },
-                                    label = { Text("Discount ₱/KM *") },
-                                    supportingText = { Text("Deducted per KM when Discount is ON") },
+                                    value = discountedRateText,
+                                    onValueChange = { discountedRateText = it },
+                                    label = { Text("Discounted Fare (₱/KM) *") },
+                                    supportingText = { Text(discountDiffLabel) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                     singleLine = true,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("settings_discount_per_km_input")
                                 )
-                                OutlinedTextField(
-                                    value = minFareText,
-                                    onValueChange = { minFareText = it },
-                                    label = { Text("Minimum Fare (₱) *") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("settings_min_fare_input")
-                                )
-                            } else {
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedTextField(
-                                        value = defaultRateText,
-                                        onValueChange = { defaultRateText = it },
-                                        label = { Text("Default ₱/KM *") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_default_rate_input")
-                                    )
-                                    OutlinedTextField(
-                                        value = discountPerKmText,
-                                        onValueChange = { discountPerKmText = it },
-                                        label = { Text("Discount ₱/KM *") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("settings_discount_per_km_input")
-                                    )
                                     OutlinedTextField(
                                         value = minFareText,
                                         onValueChange = { minFareText = it },
@@ -293,6 +286,64 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .testTag("settings_min_fare_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = minKmText,
+                                        onValueChange = { minKmText = it },
+                                        label = { Text("Min. KM *") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_min_km_input")
+                                    )
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedTextField(
+                                        value = defaultRateText,
+                                        onValueChange = { defaultRateText = it },
+                                        label = { Text("Regular ₱/KM *") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_default_rate_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = discountedRateText,
+                                        onValueChange = { discountedRateText = it },
+                                        label = { Text("Discounted ₱/KM *") },
+                                        supportingText = { Text(discountDiffLabel) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_discount_per_km_input")
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    OutlinedTextField(
+                                        value = minFareText,
+                                        onValueChange = { minFareText = it },
+                                        label = { Text("Minimum Fare (₱) *") },
+                                        supportingText = { Text("Applies up to Minimum KM") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_min_fare_input")
+                                    )
+                                    OutlinedTextField(
+                                        value = minKmText,
+                                        onValueChange = { minKmText = it },
+                                        label = { Text("Minimum KM *") },
+                                        supportingText = { Text("e.g. 21 KM for ₱60 min") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_min_km_input")
                                     )
                                 }
                             }
@@ -399,8 +450,9 @@ fun SettingsScreen(
                                 onClick = {
                                     onSaveFareConfig(
                                         defaultRateText,
-                                        discountPerKmText,
+                                        discountedRateText,
                                         minFareText,
+                                        minKmText,
                                         roundingMethod,
                                         companyName,
                                         ticketPrefix,
@@ -733,7 +785,7 @@ fun SettingsScreen(
         val formattedDate = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US).format(Date(preview.exportedAt))
         ConfirmActionDialog(
             title = "Restore Offline Backup?",
-            body = "Backup verified ($formattedDate).\n\nContains: ${preview.placesCount} places, ${preview.routesCount} routes, ${preview.groupsCount} groups, and ${preview.ticketsCount} tickets.\n\nWARNING: Restoring will overwrite ALL current local records on this device.",
+            body = "Backup verified ($formattedDate).\n\nContains: ${preview.placesCount} places, ${preview.routesCount} routes, ${preview.groupsCount} groups, ${preview.tripsCount} trips, and ${preview.ticketsCount} tickets.\n\nWARNING: Restoring will overwrite ALL current local records on this device.",
             confirmLabel = "Overwrite & Restore",
             isDestructive = true,
             onConfirm = onConfirmRestoreBackup,
@@ -756,7 +808,10 @@ private fun RouteRateOverrideDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rate for ${routeWithStops.route.routeName}") },
+        containerColor = Color.White,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = { Text("Rate for ${routeWithStops.route.routeName}", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(

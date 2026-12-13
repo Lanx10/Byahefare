@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Route
@@ -35,6 +36,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +66,7 @@ import com.example.domain.MoneyFormatter
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TicketReceiptCard
+import com.example.ui.components.TripEditorDialog
 import com.example.ui.theme.FareDisplayHero
 import com.example.ui.theme.MonoMetricMedium
 import com.example.ui.viewmodel.CalculatorUiState
@@ -70,6 +74,8 @@ import com.example.ui.viewmodel.CalculatorUiState
 @Composable
 fun CalculatorScreen(
     uiState: CalculatorUiState,
+    onSelectTrip: (Long) -> Unit,
+    onCreateTrip: (name: String, notes: String, onSuccess: () -> Unit) -> Unit,
     onSelectRoute: (Long) -> Unit,
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
@@ -80,6 +86,7 @@ fun CalculatorScreen(
     onGoToRoutes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showNewTripDialog by remember { mutableStateOf(false) }
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -134,6 +141,8 @@ fun CalculatorScreen(
                         ) {
                             SelectionPanel(
                                 uiState = uiState,
+                                onSelectTrip = onSelectTrip,
+                                onOpenNewTripDialog = { showNewTripDialog = true },
                                 onSelectRoute = onSelectRoute,
                                 onSelectOrigin = onSelectOrigin,
                                 onSelectDestination = onSelectDestination,
@@ -150,6 +159,8 @@ fun CalculatorScreen(
                     } else {
                         SelectionPanel(
                             uiState = uiState,
+                            onSelectTrip = onSelectTrip,
+                            onOpenNewTripDialog = { showNewTripDialog = true },
                             onSelectRoute = onSelectRoute,
                             onSelectOrigin = onSelectOrigin,
                             onSelectDestination = onSelectDestination,
@@ -169,7 +180,10 @@ fun CalculatorScreen(
     uiState.lastIssuedTicket?.let { ticket ->
         AlertDialog(
             onDismissRequest = onDismissIssuedTicket,
-            title = { Text("Ticket Issued") },
+            containerColor = Color.White,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface,
+            title = { Text("Ticket Issued", fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     TicketReceiptCard(
@@ -189,12 +203,29 @@ fun CalculatorScreen(
             }
         )
     }
+
+    if (showNewTripDialog) {
+        TripEditorDialog(
+            title = "New Trip Group",
+            initialName = "Trip ${uiState.trips.size + 1}",
+            initialNotes = "",
+            confirmLabel = "Create & Select",
+            onDismiss = { showNewTripDialog = false },
+            onSave = { name, notes ->
+                onCreateTrip(name, notes) {
+                    showNewTripDialog = false
+                }
+            }
+        )
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SelectionPanel(
     uiState: CalculatorUiState,
+    onSelectTrip: (Long) -> Unit,
+    onOpenNewTripDialog: () -> Unit,
     onSelectRoute: (Long) -> Unit,
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
@@ -202,10 +233,12 @@ private fun SelectionPanel(
     onSetPassengerCount: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var tripMenuExpanded by remember { mutableStateOf(false) }
     var routeMenuExpanded by remember { mutableStateOf(false) }
     var originMenuExpanded by remember { mutableStateOf(false) }
     var destMenuExpanded by remember { mutableStateOf(false) }
 
+    val selectedTrip = uiState.selectedTrip
     val selectedRoute = uiState.selectedRoute
     val orderedStops = selectedRoute?.orderedStops ?: emptyList()
     val originStop = uiState.selectedOriginStop
@@ -222,6 +255,108 @@ private fun SelectionPanel(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Active Trip Picker + New Trip Button
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DirectionsBus,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Current Trip Group",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenNewTripDialog,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("new_trip_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Create new trip",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("New Trip")
+                        }
+                    }
+
+                    ExposedDropdownMenuBox(
+                        expanded = tripMenuExpanded,
+                        onExpandedChange = { tripMenuExpanded = it }
+                    ) {
+                        val tripSummaryText = selectedTrip?.let {
+                            "${it.trip.tripName} (${it.ticketCount} tickets • ${MoneyFormatter.formatCurrency(it.totalGross, symbol)})"
+                        } ?: "Default Trip (auto-created)"
+
+                        OutlinedTextField(
+                            value = tripSummaryText,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Active Trip") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = tripMenuExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.White, MaterialTheme.shapes.small)
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .testTag("calc_trip_dropdown")
+                        )
+                        ExposedDropdownMenu(
+                            expanded = tripMenuExpanded,
+                            onDismissRequest = { tripMenuExpanded = false },
+                            modifier = Modifier.background(Color.White)
+                        ) {
+                            uiState.trips.forEach { tripItem ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = tripItem.trip.tripName,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "${tripItem.ticketCount} tickets • Gross ${MoneyFormatter.formatCurrency(tripItem.totalGross, symbol)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        onSelectTrip(tripItem.trip.tripId)
+                                        tripMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Route Picker
             ExposedDropdownMenuBox(
                 expanded = routeMenuExpanded,
@@ -369,8 +504,10 @@ private fun SelectionPanel(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
+                        val effectiveRegularRate = uiState.selectedRoute?.route?.pesoPerKmRate ?: uiState.config.defaultPesoPerKm
+                        val discountedRate = effectiveRegularRate.subtract(uiState.config.discountPerKm).max(java.math.BigDecimal.ZERO)
                         Text(
-                            text = "-${MoneyFormatter.formatCurrency(uiState.config.discountPerKm, symbol)} per KM",
+                            text = "${MoneyFormatter.formatCurrency(discountedRate, symbol)}/KM (-${MoneyFormatter.formatCurrency(uiState.config.discountPerKm, symbol)}/KM)",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -571,7 +708,7 @@ private fun SimpleBigFarePanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(MaterialTheme.shapes.large)
-                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
                                     .padding(horizontal = 18.dp, vertical = 18.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -588,6 +725,19 @@ private fun SimpleBigFarePanel(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.align(Alignment.CenterVertically)
                                     )
+                                    if (result.minimumFareApplied) {
+                                        val minLabel = if (result.minimumKm > java.math.BigDecimal.ZERO) {
+                                            "Min. (≤ ${MoneyFormatter.formatKm(result.minimumKm)})"
+                                        } else {
+                                            "Min. Fare"
+                                        }
+                                        StatusPill(
+                                            label = minLabel,
+                                            containerColor = MaterialTheme.colorScheme.surface,
+                                            contentColor = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
+                                    }
                                     if (result.isDiscountApplied) {
                                         StatusPill(
                                             label = "Discounted",
@@ -618,6 +768,16 @@ private fun SimpleBigFarePanel(
                                 )
                             }
                         }
+                    }
+
+                    uiState.selectedTrip?.let { activeTrip ->
+                        Text(
+                            text = "Grouped into: ${activeTrip.trip.tripName} • Trip Gross ${MoneyFormatter.formatCurrency(activeTrip.totalGross, symbol)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("calc_active_trip_summary")
+                        )
                     }
 
                     Button(

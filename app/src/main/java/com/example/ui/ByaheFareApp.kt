@@ -89,7 +89,7 @@ private enum class CompactTab(
     DASHBOARD("Dashboard", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "nav_dashboard"),
     CALCULATOR("Fare", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "nav_calculator"),
     NETWORK("Network", Icons.Rounded.Route, Icons.Outlined.Route, "nav_network"),
-    HISTORY("Tickets", Icons.Rounded.ConfirmationNumber, Icons.Outlined.ConfirmationNumber, "nav_history"),
+    HISTORY("Trips", Icons.Rounded.ConfirmationNumber, Icons.Outlined.ConfirmationNumber, "nav_history"),
     SETTINGS("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
 }
 
@@ -163,7 +163,7 @@ fun ByaheFareApp() {
             RailItemSpec(AppDestination.PLACES, "Places", Icons.Rounded.Place, Icons.Outlined.Place, "rail_places"),
             RailItemSpec(AppDestination.ROUTES, "Routes", Icons.Rounded.Route, Icons.Outlined.Route, "rail_routes"),
             RailItemSpec(AppDestination.GROUPS, "Groups", Icons.Rounded.FolderCopy, Icons.Outlined.FolderCopy, "rail_groups"),
-            RailItemSpec(AppDestination.HISTORY, "Tickets", Icons.Rounded.ConfirmationNumber, Icons.Outlined.ConfirmationNumber, "rail_history"),
+            RailItemSpec(AppDestination.HISTORY, "Trips", Icons.Rounded.ConfirmationNumber, Icons.Outlined.ConfirmationNumber, "rail_history"),
             RailItemSpec(AppDestination.SETTINGS, "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, "rail_settings")
         )
     }
@@ -313,6 +313,15 @@ fun ByaheFareApp() {
 
                             AppDestination.CALCULATOR -> CalculatorScreen(
                                 uiState = calculatorState,
+                                onSelectTrip = calculatorVm::selectTrip,
+                                onCreateTrip = { name, notes, onSuccess ->
+                                    calculatorVm.createTrip(
+                                        tripName = name,
+                                        notes = notes,
+                                        selectAfterCreate = true,
+                                        onSuccess = onSuccess
+                                    )
+                                },
                                 onSelectRoute = calculatorVm::selectRoute,
                                 onSelectOrigin = calculatorVm::selectOriginStop,
                                 onSelectDestination = calculatorVm::selectDestinationStop,
@@ -351,6 +360,24 @@ fun ByaheFareApp() {
                             AppDestination.HISTORY -> TicketHistoryScreen(
                                 uiState = calculatorState,
                                 onSearchChange = calculatorVm::onTicketSearchChange,
+                                onSelectTripForCalculator = calculatorVm::selectTrip,
+                                onCreateTrip = { name, notes, onSuccess ->
+                                    calculatorVm.createTrip(
+                                        tripName = name,
+                                        notes = notes,
+                                        selectAfterCreate = true,
+                                        onSuccess = onSuccess
+                                    )
+                                },
+                                onRenameTrip = { tripId, name, notes, onSuccess ->
+                                    calculatorVm.renameTrip(
+                                        tripId = tripId,
+                                        tripName = name,
+                                        notes = notes,
+                                        onSuccess = onSuccess
+                                    )
+                                },
+                                onDeleteTrip = calculatorVm::deleteTrip,
                                 onDeleteTicket = calculatorVm::deleteTicket,
                                 onClearAllTickets = calculatorVm::clearTicketHistory,
                                 onOpenCalculator = { navigateTo(AppDestination.CALCULATOR) }

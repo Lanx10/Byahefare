@@ -134,5 +134,64 @@ class FareCalculatorEngineTest {
         )
         assertTrue(result is FareCalculationResult.Invalid)
     }
+
+    @Test
+    fun `minimum 60 pesos in 21 km with 2_78 regular and 2_22 discounted calculates accurately`() {
+        fun jobInput(distKm: String, discounted: Boolean) = FareCalculationInput(
+            routeId = 1L,
+            routeName = "Job Route",
+            originPlaceId = 1L,
+            originName = "Origin",
+            originSequence = 1,
+            originKm = BigDecimal("00"),
+            destinationPlaceId = 2L,
+            destinationName = "Dest",
+            destinationSequence = 2,
+            destinationKm = BigDecimal(distKm),
+            effectiveRatePerKm = BigDecimal("2.78"),
+            usesCustomRouteRate = false,
+            minimumFare = BigDecimal("60.00"),
+            minimumKm = BigDecimal("21.00"),
+            roundingMethod = RoundingMethod.NEAREST_PESO,
+            passengerCategoryName = if (discounted) "Discounted" else "Regular",
+            isDiscountApplied = discounted,
+            discountPerKm = BigDecimal("0.56"),
+            passengerCount = 1
+        )
+
+        // Within 21 KM (10 KM and 21 KM): Regular = 60.00, Discounted = 48.00
+        val reg10 = FareCalculatorEngine.calculate(jobInput("10", false)) as FareCalculationResult.Valid
+        assertTrue(reg10.minimumFareApplied)
+        assertEquals(BigDecimal("60.00"), reg10.totalAmount)
+
+        val reg21 = FareCalculatorEngine.calculate(jobInput("21", false)) as FareCalculationResult.Valid
+        assertTrue(reg21.minimumFareApplied)
+        assertEquals(BigDecimal("60.00"), reg21.totalAmount)
+
+        val disc10 = FareCalculatorEngine.calculate(jobInput("10", true)) as FareCalculationResult.Valid
+        assertTrue(disc10.minimumFareApplied)
+        assertEquals(BigDecimal("48.00"), disc10.totalAmount)
+
+        val disc21 = FareCalculatorEngine.calculate(jobInput("21", true)) as FareCalculationResult.Valid
+        assertTrue(disc21.minimumFareApplied)
+        assertEquals(BigDecimal("48.00"), disc21.totalAmount)
+
+        // Above 21 KM (22 KM): 22 * 2.78 = 61.16 -> 61.00; 22 * 2.22 = 48.84 -> 49.00
+        val reg22 = FareCalculatorEngine.calculate(jobInput("22", false)) as FareCalculationResult.Valid
+        assertFalse(reg22.minimumFareApplied)
+        assertEquals(BigDecimal("61.00"), reg22.totalAmount)
+
+        val disc22 = FareCalculatorEngine.calculate(jobInput("22", true)) as FareCalculationResult.Valid
+        assertFalse(disc22.minimumFareApplied)
+        assertEquals(BigDecimal("49.00"), disc22.totalAmount)
+
+        // 50 KM: 50 * 2.78 = 139.00; 50 * 2.22 = 111.00
+        val reg50 = FareCalculatorEngine.calculate(jobInput("50", false)) as FareCalculationResult.Valid
+        assertEquals(BigDecimal("139.00"), reg50.totalAmount)
+
+        val disc50 = FareCalculatorEngine.calculate(jobInput("50", true)) as FareCalculationResult.Valid
+        assertEquals(BigDecimal("111.00"), disc50.totalAmount)
+    }
 }
+
 

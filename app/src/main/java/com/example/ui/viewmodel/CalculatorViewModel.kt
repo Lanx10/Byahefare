@@ -6,6 +6,7 @@ import com.example.data.local.FareConfigEntity
 import com.example.data.local.RouteStopWithPlace
 import com.example.data.local.RouteWithStops
 import com.example.data.local.TicketEntity
+import com.example.data.local.TripWithTickets
 import com.example.data.repository.TransitRepository
 import com.example.domain.FareCalculationInput
 import com.example.domain.FareCalculationResult
@@ -26,6 +27,10 @@ data class CalculatorUiState(
     val isDiscountApplied: Boolean = false,
     val passengerCount: Int = 1,
     val calculationResult: FareCalculationResult? = null,
+    val trips: List<TripWithTickets> = emptyList(),
+    val filteredTrips: List<TripWithTickets> = emptyList(),
+    val selectedTrip: TripWithTickets? = null,
+    val ungroupedTickets: List<TicketEntity> = emptyList(),
     val tickets: List<TicketEntity> = emptyList(),
     val ticketSearchQuery: String = "",
     val lastIssuedTicket: TicketEntity? = null,
@@ -38,6 +43,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
     private val selectedRouteId = MutableStateFlow<Long?>(null)
     private val selectedOriginStopId = MutableStateFlow<Long?>(null)
     private val selectedDestinationStopId = MutableStateFlow<Long?>(null)
+    private val selectedTripId = MutableStateFlow<Long?>(null)
     private val isDiscountApplied = MutableStateFlow(false)
     private val passengerCount = MutableStateFlow(1)
     private val ticketSearchQuery = MutableStateFlow("")
@@ -55,22 +61,34 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         SelectionState(rId, oId, dId, discounted, count)
     }
 
-    private val feedbackFlow = combine(
+    private val tripAndFeedbackFlow = combine(
+        selectedTripId,
         ticketSearchQuery,
         lastIssuedTicket,
         message,
         errorMessage
-    ) { query, issued, msg, err ->
-        FeedbackState(query, issued, msg, err)
+    ) { tId, query, issued, msg, err ->
+        TripAndFeedbackState(tId, query, issued, msg, err)
     }
 
     val uiState: StateFlow<CalculatorUiState> = combine(
         repository.activeRoutes,
         repository.fareConfig,
+        repository.allTripsWithTickets,
         repository.allTickets,
         selectionFlow,
-        feedbackFlow
-    ) { routes, config, allTickets, sel, fb ->
+        tripAndFeedbackFlow
+    ) { flows ->
+        @Suppress("UNCHECKED_CAST")
+        val routes = flows[0] as List<RouteWithStops>
+        val config = flows[1] as FareConfigEntity
+        @Suppress("UNCHECKED_CAST")
+        val trips = flows[2] as List<TripWithTickets>
+        @Suppress("UNCHECKED_CAST")
+        val allTickets = flows[3] as List<TicketEntity>
+        val sel = flows[4] as SelectionState
+        val tfb = flows[5] as TripAndFeedbackState
+
         val route = routes.firstOrNull { it.route.routeId == sel.routeId } ?: routes.firstOrNull()
         val orderedStops = route?.orderedStops ?: emptyList()
 
@@ -86,6 +104,8 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         val destinationStop = validDestinations.firstOrNull { it.stop.stopId == sel.destinationStopId }
             ?: orderedStops.firstOrNull { it.stop.stopId == sel.destinationStopId }
             ?: validDestinations.lastOrNull()
+
+        val activeTrip = trips.firstOrNull { it.trip.tripId == tfb.tripId } ?: trips.firstOrNull()
 
         val calcResult = if (route != null && originStop != null && destinationStop != null) {
             val effectiveRate = route.route.pesoPerKmRate ?: config.defaultPesoPerKm
@@ -104,6 +124,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                     effectiveRatePerKm = effectiveRate,
                     usesCustomRouteRate = route.route.pesoPerKmRate != null,
                     minimumFare = config.minimumFare,
+                    minimumKm = config.minimumKm,
                     roundingMethod = config.roundingMethod,
                     passengerCategoryName = if (sel.isDiscountApplied) "Discounted" else "Regular",
                     isDiscountApplied = sel.isDiscountApplied,
@@ -118,15 +139,30 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             FareCalculationResult.Invalid("Select valid From and To stops.")
         }
 
-        val tq = fb.ticketQuery.trim().lowercase()
+        val tq = tfb.ticketQuery.trim().lowercase()
         val filteredTickets = allTickets.filter { t ->
             tq.isEmpty() ||
                 t.ticketNumber.lowercase().contains(tq) ||
                 t.routeNameSnapshot.lowercase().contains(tq) ||
                 t.originNameSnapshot.lowercase().contains(tq) ||
                 t.destinationNameSnapshot.lowercase().contains(tq) ||
-                t.passengerCategoryName.lowercase().contains(tq)
+                t.passengerCategoryName.lowercase().contains(tq) ||
+                t.tripNameSnapshot.lowercase().contains(tq)
         }
+
+        val filteredTrips = trips.filter { tripWithTickets ->
+            tq.isEmpty() ||
+                tripWithTickets.trip.tripName.lowercase().contains(tq) ||
+                tripWithTickets.trip.notes.lowercase().contains(tq) ||
+                tripWithTickets.tickets.any { t ->
+                    t.ticketNumber.lowercase().contains(tq) ||
+                        t.routeNameSnapshot.lowercase().contains(tq) ||
+                        t.originNameSnapshot.lowercase().contains(tq) ||
+                        t.destinationNameSnapshot.lowercase().contains(tq)
+                }
+        }
+
+        val ungrouped = filteredTickets.filter { it.tripId == null }
 
         CalculatorUiState(
             activeRoutes = routes,
@@ -137,11 +173,15 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             isDiscountApplied = sel.isDiscountApplied,
             passengerCount = sel.passengerCount,
             calculationResult = calcResult,
+            trips = trips,
+            filteredTrips = filteredTrips,
+            selectedTrip = activeTrip,
+            ungroupedTickets = ungrouped,
             tickets = filteredTickets,
-            ticketSearchQuery = fb.ticketQuery,
-            lastIssuedTicket = fb.lastIssued,
-            message = fb.message,
-            errorMessage = fb.error
+            ticketSearchQuery = tfb.ticketQuery,
+            lastIssuedTicket = tfb.lastIssued,
+            message = tfb.message,
+            errorMessage = tfb.error
         )
     }.stateIn(
         scope = viewModelScope,
@@ -170,6 +210,68 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         selectedDestinationStopId.value = stopId
     }
 
+    fun selectTrip(tripId: Long) {
+        selectedTripId.value = tripId
+    }
+
+    fun createTrip(
+        tripName: String,
+        notes: String = "",
+        selectAfterCreate: Boolean = true,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.saveTrip(
+                editingTripId = null,
+                tripName = tripName,
+                notes = notes
+            ).onSuccess { newId ->
+                if (selectAfterCreate) {
+                    selectedTripId.value = newId
+                }
+                message.value = "Trip \"${tripName.trim()}\" created."
+                onSuccess()
+            }.onFailure { ex ->
+                errorMessage.value = ex.message ?: "Failed to create trip."
+            }
+        }
+    }
+
+    fun renameTrip(
+        tripId: Long,
+        tripName: String,
+        notes: String = "",
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.saveTrip(
+                editingTripId = tripId,
+                tripName = tripName,
+                notes = notes
+            ).onSuccess {
+                message.value = "Trip updated."
+                onSuccess()
+            }.onFailure { ex ->
+                errorMessage.value = ex.message ?: "Failed to update trip."
+            }
+        }
+    }
+
+    fun deleteTrip(tripId: Long) {
+        viewModelScope.launch {
+            repository.deleteTrip(tripId)
+                .onSuccess {
+                    if (selectedTripId.value == tripId) {
+                        selectedTripId.value = null
+                    }
+                    message.value = "Trip deleted."
+                }
+                .onFailure { ex ->
+                    errorMessage.value = ex.message ?: "Failed to delete trip."
+                }
+        }
+    }
+
     fun setDiscountApplied(applied: Boolean) {
         isDiscountApplied.value = applied
     }
@@ -194,10 +296,14 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                 calculation = validCalc,
                 originPlaceId = origin.place.placeId,
                 destinationPlaceId = dest.place.placeId,
-                config = state.config
+                config = state.config,
+                tripId = state.selectedTrip?.trip?.tripId
             ).onSuccess { ticket ->
+                if (selectedTripId.value == null && ticket.tripId != null) {
+                    selectedTripId.value = ticket.tripId
+                }
                 lastIssuedTicket.value = ticket
-                message.value = "Ticket ${ticket.ticketNumber} issued!"
+                message.value = "Ticket ${ticket.ticketNumber} issued (${ticket.tripNameSnapshot})!"
             }.onFailure { ex ->
                 errorMessage.value = ex.message ?: "Failed to generate ticket."
             }
@@ -215,14 +321,14 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
     fun deleteTicket(ticketId: Long) {
         viewModelScope.launch {
             repository.deleteTicket(ticketId)
-            message.value = "Ticket deleted from history."
+            message.value = "Ticket deleted from trip."
         }
     }
 
     fun clearTicketHistory() {
         viewModelScope.launch {
             repository.clearAllTickets()
-            message.value = "Ticket history cleared."
+            message.value = "All tickets cleared."
         }
     }
 
@@ -239,10 +345,12 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         val passengerCount: Int
     )
 
-    private data class FeedbackState(
+    private data class TripAndFeedbackState(
+        val tripId: Long?,
         val ticketQuery: String,
         val lastIssued: TicketEntity?,
         val message: String?,
         val error: String?
     )
 }
+

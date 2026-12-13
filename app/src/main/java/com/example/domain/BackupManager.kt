@@ -8,6 +8,7 @@ import com.example.data.local.RouteGroupAssignmentEntity
 import com.example.data.local.RouteGroupEntity
 import com.example.data.local.RouteStopEntity
 import com.example.data.local.TicketEntity
+import com.example.data.local.TripEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.math.BigDecimal
@@ -23,6 +24,7 @@ data class BackupPayload(
     val routeStops: List<RouteStopEntity>,
     val routeGroups: List<RouteGroupEntity>,
     val routeGroupAssignments: List<RouteGroupAssignmentEntity>,
+    val trips: List<TripEntity> = emptyList(),
     val tickets: List<TicketEntity>
 ) {
     companion object {
@@ -37,6 +39,7 @@ data class BackupPreview(
     val stopsCount: Int,
     val groupsCount: Int,
     val categoriesCount: Int,
+    val tripsCount: Int,
     val ticketsCount: Int,
     val payload: BackupPayload
 )
@@ -50,6 +53,7 @@ object BackupSerializer {
                 put("defaultPesoPerKm", payload.fareConfig.defaultPesoPerKm.toPlainString())
                 put("discountPerKm", payload.fareConfig.discountPerKm.toPlainString())
                 put("minimumFare", payload.fareConfig.minimumFare.toPlainString())
+                put("minimumKm", payload.fareConfig.minimumKm.toPlainString())
                 put("roundingMethod", payload.fareConfig.roundingMethod.name)
                 put("currencyCode", payload.fareConfig.currencyCode)
                 put("currencySymbol", payload.fareConfig.currencySymbol)
@@ -145,6 +149,19 @@ object BackupSerializer {
                 }
             })
 
+            put("trips", JSONArray().apply {
+                payload.trips.forEach { tr ->
+                    put(JSONObject().apply {
+                        put("tripId", tr.tripId)
+                        put("tripName", tr.tripName)
+                        put("notes", tr.notes)
+                        put("isActive", tr.isActive)
+                        put("createdAt", tr.createdAt)
+                        put("updatedAt", tr.updatedAt)
+                    })
+                }
+            })
+
             put("tickets", JSONArray().apply {
                 payload.tickets.forEach { t ->
                     put(JSONObject().apply {
@@ -172,6 +189,8 @@ object BackupSerializer {
                         put("companyNameSnapshot", t.companyNameSnapshot)
                         put("footerSnapshot", t.footerSnapshot)
                         put("discountSummarySnapshot", t.discountSummarySnapshot)
+                        put("tripId", t.tripId ?: JSONObject.NULL)
+                        put("tripNameSnapshot", t.tripNameSnapshot)
                         put("issuedAt", t.issuedAt)
                     })
                 }
@@ -214,8 +233,9 @@ object BackupSerializer {
             val fareConfig = FareConfigEntity(
                 configId = cfgObj.optInt("configId", 1),
                 defaultPesoPerKm = parsePositiveOrZeroDecimal(cfgObj.getString("defaultPesoPerKm"), "defaultPesoPerKm"),
-                discountPerKm = parsePositiveOrZeroDecimal(cfgObj.optString("discountPerKm", "0.30"), "discountPerKm"),
+                discountPerKm = parsePositiveOrZeroDecimal(cfgObj.optString("discountPerKm", "0.56"), "discountPerKm"),
                 minimumFare = parsePositiveOrZeroDecimal(cfgObj.getString("minimumFare"), "minimumFare"),
+                minimumKm = parsePositiveOrZeroDecimal(cfgObj.optString("minimumKm", "21.00"), "minimumKm"),
                 roundingMethod = RoundingMethod.valueOf(cfgObj.getString("roundingMethod")),
                 currencyCode = cfgObj.optString("currencyCode", "PHP"),
                 currencySymbol = cfgObj.optString("currencySymbol", "₱"),
@@ -255,8 +275,8 @@ object BackupSerializer {
                 PlaceEntity(
                     placeId = obj.getLong("placeId"),
                     placeName = obj.getString("placeName").trim(),
-                    municipalityCity = obj.getString("municipalityCity").trim(),
-                    province = obj.getString("province").trim(),
+                    municipalityCity = obj.optString("municipalityCity", "").trim(),
+                    province = obj.optString("province", "").trim(),
                     registeredKm = parsePositiveOrZeroDecimal(obj.getString("registeredKm"), "registeredKm"),
                     description = obj.optString("description", ""),
                     isActive = obj.optBoolean("isActive", true),
@@ -341,11 +361,31 @@ object BackupSerializer {
                 RouteGroupAssignmentEntity(groupId = gId, routeId = rId)
             }
 
+            val tripsArr = dataObj.optJSONArray("trips")
+            val trips = if (tripsArr != null) {
+                (0 until tripsArr.length()).map { i ->
+                    val obj = tripsArr.getJSONObject(i)
+                    TripEntity(
+                        tripId = obj.getLong("tripId"),
+                        tripName = obj.getString("tripName").trim(),
+                        notes = obj.optString("notes", ""),
+                        isActive = obj.optBoolean("isActive", true),
+                        createdAt = obj.optLong("createdAt", exportedAt),
+                        updatedAt = obj.optLong("updatedAt", exportedAt)
+                    )
+                }
+            } else {
+                emptyList()
+            }
+            val tripIds = trips.map { it.tripId }.toSet()
+
             val ticketsArr = dataObj.getJSONArray("tickets")
             val tickets = (0 until ticketsArr.length()).map { i ->
                 val obj = ticketsArr.getJSONObject(i)
                 val rawRouteId = if (obj.isNull("routeId")) null else obj.getLong("routeId")
                 val safeRouteId = if (rawRouteId != null && rawRouteId in routeIds) rawRouteId else null
+                val rawTripId = if (!obj.has("tripId") || obj.isNull("tripId")) null else obj.getLong("tripId")
+                val safeTripId = if (rawTripId != null && rawTripId in tripIds) rawTripId else null
                 TicketEntity(
                     ticketId = obj.getLong("ticketId"),
                     ticketNumber = obj.getString("ticketNumber"),
@@ -371,6 +411,8 @@ object BackupSerializer {
                     companyNameSnapshot = obj.optString("companyNameSnapshot", "ByaheFare Transit Lines"),
                     footerSnapshot = obj.optString("footerSnapshot", ""),
                     discountSummarySnapshot = obj.optString("discountSummarySnapshot", ""),
+                    tripId = safeTripId,
+                    tripNameSnapshot = obj.optString("tripNameSnapshot", ""),
                     issuedAt = obj.getLong("issuedAt")
                 )
             }
@@ -385,6 +427,7 @@ object BackupSerializer {
                 routeStops = routeStops,
                 routeGroups = routeGroups,
                 routeGroupAssignments = assignments,
+                trips = trips,
                 tickets = tickets
             )
 
@@ -395,6 +438,7 @@ object BackupSerializer {
                 stopsCount = routeStops.size,
                 groupsCount = routeGroups.size,
                 categoriesCount = categories.size,
+                tripsCount = trips.size,
                 ticketsCount = tickets.size,
                 payload = payload
             )

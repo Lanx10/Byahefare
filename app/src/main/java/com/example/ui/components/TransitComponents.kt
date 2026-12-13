@@ -38,6 +38,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -305,9 +309,12 @@ fun RouteStopTimeline(
                             fontWeight = if (isFirst || isLast || isSelectedOrigin || isSelectedDest) FontWeight.SemiBold else FontWeight.Normal,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        if (stopWithPlace.place.province.isNotBlank()) {
+                        val locationLabel = listOf(stopWithPlace.place.municipalityCity, stopWithPlace.place.province)
+                            .filter { it.isNotBlank() }
+                            .joinToString(", ")
+                        if (locationLabel.isNotBlank()) {
                             Text(
-                                text = "${stopWithPlace.place.municipalityCity}, ${stopWithPlace.place.province}",
+                                text = locationLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -389,6 +396,13 @@ fun TicketReceiptCard(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                if (ticket.tripNameSnapshot.isNotBlank()) {
+                    StatusPill(
+                        label = "Trip: ${ticket.tripNameSnapshot}",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
                 Text(
                     text = dateFormat.format(Date(ticket.issuedAt)),
                     style = MaterialTheme.typography.bodySmall,
@@ -681,7 +695,10 @@ fun ConfirmActionDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        containerColor = Color.White,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
         text = { Text(body) },
         confirmButton = {
             Button(
@@ -701,6 +718,64 @@ fun ConfirmActionDialog(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("cancel_dialog_button")
             ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun TripEditorDialog(
+    title: String,
+    initialName: String,
+    initialNotes: String = "",
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onSave: (name: String, notes: String) -> Unit
+) {
+    var tripName by remember(initialName) { mutableStateOf(initialName) }
+    var notes by remember(initialNotes) { mutableStateOf(initialNotes) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = tripName,
+                    onValueChange = { tripName = it },
+                    label = { Text("Trip Name *") },
+                    placeholder = { Text("e.g. Trip 1 - Morning Dispatch") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("trip_name_input")
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notes / Driver / Plate (Optional)") },
+                    maxLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("trip_notes_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(tripName, notes) },
+                enabled = tripName.isNotBlank(),
+                modifier = Modifier.testTag("save_trip_button")
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
                 Text("Cancel")
             }
         }

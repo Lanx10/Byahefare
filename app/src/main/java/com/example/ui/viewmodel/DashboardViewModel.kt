@@ -23,10 +23,13 @@ data class DashboardUiState(
     val totalRoutes: Int = 0,
     val activeRoutes: Int = 0,
     val totalGroups: Int = 0,
+    val totalTrips: Int = 0,
     val totalTicketsIssued: Int = 0,
     val totalRevenue: BigDecimal = BigDecimal.ZERO,
-    val defaultRatePerKm: BigDecimal = BigDecimal("1.50"),
-    val minimumFare: BigDecimal = BigDecimal("15.00"),
+    val defaultRatePerKm: BigDecimal = BigDecimal("2.78"),
+    val discountedRatePerKm: BigDecimal = BigDecimal("2.22"),
+    val minimumFare: BigDecimal = BigDecimal("60.00"),
+    val minimumKm: BigDecimal = BigDecimal("21.00"),
     val currencySymbol: String = "₱",
     val configuredRatesSummary: List<Pair<String, BigDecimal>> = emptyList(),
     val recentPlaces: List<PlaceEntity> = emptyList(),
@@ -47,14 +50,29 @@ class DashboardViewModel(private val repository: TransitRepository) : ViewModel(
         repository.allRoutes,
         repository.allRouteGroups,
         repository.fareConfig,
-        repository.allTickets
-    ) { places, routes, groups, config, tickets ->
+        repository.allTickets,
+        repository.allTripsWithTickets
+    ) { flows ->
+        @Suppress("UNCHECKED_CAST")
+        val places = flows[0] as List<PlaceEntity>
+        @Suppress("UNCHECKED_CAST")
+        val routes = flows[1] as List<RouteWithStops>
+        @Suppress("UNCHECKED_CAST")
+        val groups = flows[2] as List<RouteGroupWithRoutes>
+        val config = flows[3] as FareConfigEntity
+        @Suppress("UNCHECKED_CAST")
+        val tickets = flows[4] as List<TicketEntity>
+        @Suppress("UNCHECKED_CAST")
+        val trips = flows[5] as List<com.example.data.local.TripWithTickets>
+
         val customRateEntries = routes
             .filter { it.route.pesoPerKmRate != null }
             .map { it.route.routeName to it.route.pesoPerKmRate!! }
 
+        val discountedDefault = config.defaultPesoPerKm.subtract(config.discountPerKm).max(BigDecimal.ZERO)
         val rateSummary = buildList {
-            add("Default System Rate" to config.defaultPesoPerKm)
+            add("Regular Rate (Default)" to config.defaultPesoPerKm)
+            add("Discounted Rate" to discountedDefault)
             addAll(customRateEntries)
         }
 
@@ -67,10 +85,13 @@ class DashboardViewModel(private val repository: TransitRepository) : ViewModel(
             totalRoutes = routes.size,
             activeRoutes = routes.count { it.route.isActive },
             totalGroups = groups.size,
+            totalTrips = trips.size,
             totalTicketsIssued = tickets.size,
             totalRevenue = revenue,
             defaultRatePerKm = config.defaultPesoPerKm,
+            discountedRatePerKm = config.defaultPesoPerKm.subtract(config.discountPerKm).max(BigDecimal.ZERO),
             minimumFare = config.minimumFare,
+            minimumKm = config.minimumKm,
             currencySymbol = config.currencySymbol,
             configuredRatesSummary = rateSummary,
             recentPlaces = places.sortedByDescending { it.createdAt }.take(5),

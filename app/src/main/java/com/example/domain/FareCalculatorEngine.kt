@@ -30,6 +30,9 @@ object FareCalculatorEngine {
         if (input.minimumFare < BigDecimal.ZERO) {
             return FareCalculationResult.Invalid("Minimum fare cannot be negative.")
         }
+        if (input.minimumKm < BigDecimal.ZERO) {
+            return FareCalculationResult.Invalid("Minimum KM cannot be negative.")
+        }
         if (input.discountPerKm < BigDecimal.ZERO) {
             return FareCalculationResult.Invalid("Discount per KM cannot be negative.")
         }
@@ -39,7 +42,9 @@ object FareCalculatorEngine {
             .setScale(2, RoundingMode.HALF_UP)
 
         val minimumFareNormalized = input.minimumFare.setScale(2, RoundingMode.HALF_UP)
-        val minimumFareApplied = rawDistanceFare < minimumFareNormalized
+        val minimumKmNormalized = input.minimumKm.setScale(2, RoundingMode.HALF_UP)
+        val withinMinimumKm = minimumKmNormalized > BigDecimal.ZERO && distanceKm <= minimumKmNormalized
+        val minimumFareApplied = withinMinimumKm || rawDistanceFare < minimumFareNormalized
         val baseFarePerPassenger = if (minimumFareApplied) minimumFareNormalized else rawDistanceFare
 
         val appliedDiscountPerKm = if (input.isDiscountApplied) {
@@ -53,8 +58,9 @@ object FareCalculatorEngine {
             .max(BigDecimal.ZERO)
             .setScale(2, RoundingMode.HALF_UP)
 
+        val discountReferenceKm = if (withinMinimumKm) minimumKmNormalized else distanceKm
         val discountAmountPerPassenger = if (input.isDiscountApplied && appliedDiscountPerKm > BigDecimal.ZERO) {
-            distanceKm
+            discountReferenceKm
                 .multiply(appliedDiscountPerKm)
                 .setScale(2, RoundingMode.HALF_UP)
                 .min(baseFarePerPassenger)
@@ -87,6 +93,7 @@ object FareCalculatorEngine {
             rawDistanceFare = rawDistanceFare,
             baseFarePerPassenger = baseFarePerPassenger,
             minimumFareApplied = minimumFareApplied,
+            minimumKm = minimumKmNormalized,
             passengerCategoryName = if (input.isDiscountApplied) "Discounted" else "Regular",
             isDiscountApplied = input.isDiscountApplied,
             discountPerKmAmount = appliedDiscountPerKm.setScale(2, RoundingMode.HALF_UP),

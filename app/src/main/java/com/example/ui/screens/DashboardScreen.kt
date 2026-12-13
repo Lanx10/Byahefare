@@ -151,9 +151,9 @@ fun DashboardScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 MetricStatCard(
-                                    title = "Tickets Issued",
-                                    value = uiState.totalTicketsIssued.toString(),
-                                    subtitle = MoneyFormatter.formatCurrency(uiState.totalRevenue, uiState.currencySymbol) + " total",
+                                    title = "Trip History",
+                                    value = "${uiState.totalTrips} trips",
+                                    subtitle = "${uiState.totalTicketsIssued} tickets • ${MoneyFormatter.formatCurrency(uiState.totalRevenue, uiState.currencySymbol)}",
                                     icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                                     accentColor = MaterialTheme.colorScheme.secondary,
                                     onClick = { onNavigate(AppDestination.HISTORY) },
@@ -162,7 +162,7 @@ fun DashboardScreen(
                                 MetricStatCard(
                                     title = "Default Rate",
                                     value = MoneyFormatter.formatCurrency(uiState.defaultRatePerKm, uiState.currencySymbol) + "/KM",
-                                    subtitle = "Min fare ${MoneyFormatter.formatCurrency(uiState.minimumFare, uiState.currencySymbol)}",
+                                    subtitle = "Min ${MoneyFormatter.formatCurrency(uiState.minimumFare, uiState.currencySymbol)} / ${MoneyFormatter.formatKm(uiState.minimumKm)}",
                                     icon = Icons.Rounded.Payments,
                                     accentColor = MaterialTheme.colorScheme.tertiary,
                                     onClick = { onNavigate(AppDestination.SETTINGS) },
@@ -203,9 +203,9 @@ fun DashboardScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 MetricStatCard(
-                                    title = "Tickets Issued",
-                                    value = uiState.totalTicketsIssued.toString(),
-                                    subtitle = MoneyFormatter.formatCurrency(uiState.totalRevenue, uiState.currencySymbol),
+                                    title = "Trip History",
+                                    value = "${uiState.totalTrips} trips",
+                                    subtitle = "${uiState.totalTicketsIssued} tix • ${MoneyFormatter.formatCurrency(uiState.totalRevenue, uiState.currencySymbol)}",
                                     icon = Icons.AutoMirrored.Rounded.ReceiptLong,
                                     accentColor = MaterialTheme.colorScheme.primary,
                                     onClick = { onNavigate(AppDestination.HISTORY) },
@@ -295,9 +295,9 @@ private fun HeroBannerCard(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0xE606343A),
-                                Color(0xB308434A),
-                                Color(0x4D08434A)
+                                Color(0xD90E7490),
+                                Color(0xB30891B2),
+                                Color(0x6606B6D4)
                             )
                         )
                     )
@@ -393,7 +393,7 @@ private fun QuickActionsCard(onNavigate: (AppDestination) -> Unit) {
                 Triple("Routes", Icons.Rounded.Route, AppDestination.ROUTES),
                 Triple("Groups", Icons.Rounded.FolderCopy, AppDestination.GROUPS),
                 Triple("Calculator", Icons.Rounded.Calculate, AppDestination.CALCULATOR),
-                Triple("Tickets", Icons.Rounded.ConfirmationNumber, AppDestination.HISTORY),
+                Triple("Trip History", Icons.Rounded.ConfirmationNumber, AppDestination.HISTORY),
                 Triple("Settings", Icons.Rounded.Settings, AppDestination.SETTINGS)
             )
             val cols = if (useTwoColumns) 2 else 3
@@ -586,13 +586,18 @@ private fun RecentPlacesCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                text = "${place.municipalityCity}, ${place.province}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            val locationLabel = listOf(place.municipalityCity, place.province)
+                                .filter { it.isNotBlank() }
+                                .joinToString(", ")
+                            if (locationLabel.isNotBlank()) {
+                                Text(
+                                    text = locationLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Text(
                             text = MoneyFormatter.formatKm(place.registeredKm),

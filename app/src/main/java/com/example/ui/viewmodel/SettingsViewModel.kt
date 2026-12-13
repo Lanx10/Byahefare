@@ -78,8 +78,9 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
 
     fun saveFareConfig(
         defaultRateText: String,
-        discountPerKmText: String,
+        discountedRateText: String,
         minimumFareText: String,
+        minimumKmText: String,
         roundingMethod: RoundingMethod,
         companyName: String,
         ticketPrefix: String,
@@ -88,26 +89,37 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
         githubRepoUrl: String
     ) {
         val defaultRate = defaultRateText.trim().toBigDecimalOrNull()
-        val discountPerKm = discountPerKmText.trim().toBigDecimalOrNull()
+        val discountedRate = discountedRateText.trim().toBigDecimalOrNull()
         val minFare = minimumFareText.trim().toBigDecimalOrNull()
+        val minKm = minimumKmText.trim().toBigDecimalOrNull()
         if (defaultRate == null || defaultRate <= BigDecimal.ZERO) {
-            errorMessage.value = "Default ₱/KM rate must be a valid number greater than 0."
+            errorMessage.value = "Regular ₱/KM rate must be a valid number greater than 0."
             return
         }
-        if (discountPerKm == null || discountPerKm < BigDecimal.ZERO) {
-            errorMessage.value = "Discount per KM must be 0 or greater."
+        if (discountedRate == null || discountedRate < BigDecimal.ZERO) {
+            errorMessage.value = "Discounted ₱/KM rate must be 0 or greater."
+            return
+        }
+        if (discountedRate > defaultRate) {
+            errorMessage.value = "Discounted ₱/KM rate cannot exceed Regular ₱/KM rate."
             return
         }
         if (minFare == null || minFare < BigDecimal.ZERO) {
             errorMessage.value = "Minimum fare must be 0 or greater."
             return
         }
+        if (minKm == null || minKm < BigDecimal.ZERO) {
+            errorMessage.value = "Minimum KM must be 0 or greater."
+            return
+        }
+        val discountPerKm = defaultRate.subtract(discountedRate).max(BigDecimal.ZERO)
         viewModelScope.launch {
             repository.saveFareConfig(
                 uiState.value.config.copy(
                     defaultPesoPerKm = defaultRate,
                     discountPerKm = discountPerKm,
                     minimumFare = minFare,
+                    minimumKm = minKm,
                     roundingMethod = roundingMethod,
                     companyName = companyName,
                     ticketPrefix = ticketPrefix,

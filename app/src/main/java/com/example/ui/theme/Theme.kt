@@ -1,16 +1,14 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val LightColorScheme = lightColorScheme(
+private val BrightColorScheme = lightColorScheme(
     primary = TransitTeal,
     onPrimary = Color.White,
     primaryContainer = TransitTealContainer,
@@ -29,43 +27,19 @@ private val LightColorScheme = lightColorScheme(
     onSurface = InkDark,
     surfaceVariant = SurfaceMuted,
     onSurfaceVariant = InkMuted,
+    surfaceBright = CardWhite,
+    surfaceDim = SurfaceMuted,
+    surfaceContainerLowest = CardWhite,
     surfaceContainerLow = SurfaceElevated,
-    surfaceContainer = SurfaceMuted,
+    surfaceContainer = CardWhite,
+    surfaceContainerHigh = CardWhite,
+    surfaceContainerHighest = CardWhite,
     outline = HairlineLight,
-    outlineVariant = HairlineLight.copy(alpha = 0.55f),
+    outlineVariant = HairlineLight,
     error = SignalCrimson,
     onError = Color.White,
     errorContainer = SignalCrimsonContainer,
     onErrorContainer = SignalCrimson
-)
-
-private val DarkColorScheme = darkColorScheme(
-    primary = TransitTealLight,
-    onPrimary = TransitTealDark,
-    primaryContainer = TransitTealDark,
-    onPrimaryContainer = TransitTealContainer,
-    secondary = TicketAmberLight,
-    onSecondary = OnTicketAmberContainer,
-    secondaryContainer = Color(0xFF422006),
-    onSecondaryContainer = TicketAmberContainer,
-    tertiary = RouteCobaltLight,
-    onTertiary = OnRouteCobaltContainer,
-    tertiaryContainer = Color(0xFF172554),
-    onTertiaryContainer = RouteCobaltContainer,
-    background = NightBackground,
-    onBackground = NightInk,
-    surface = NightSurface,
-    onSurface = NightInk,
-    surfaceVariant = NightSurfaceElevated,
-    onSurfaceVariant = NightInkMuted,
-    surfaceContainerLow = NightSurfaceElevated,
-    surfaceContainer = NightSurface,
-    outline = NightHairline,
-    outlineVariant = NightHairline.copy(alpha = 0.6f),
-    error = Color(0xFFF87171),
-    onError = Color(0xFF450A0A),
-    errorContainer = Color(0xFF7F1D1D),
-    onErrorContainer = Color(0xFFFEE2E2)
 )
 
 val AppShapes = Shapes(
@@ -78,15 +52,13 @@ val AppShapes = Shapes(
 
 @Composable
 fun ByaheFareTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = BrightColorScheme,
         typography = AppTypography,
         shapes = AppShapes,
         content = content
     )
 }
+

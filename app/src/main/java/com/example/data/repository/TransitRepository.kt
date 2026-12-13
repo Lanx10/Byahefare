@@ -13,6 +13,8 @@ import com.example.data.local.RouteGroupWithRoutes
 import com.example.data.local.RouteStopEntity
 import com.example.data.local.RouteWithStops
 import com.example.data.local.TicketEntity
+import com.example.data.local.TripEntity
+import com.example.data.local.TripWithTickets
 import com.example.domain.BackupPayload
 import com.example.domain.BackupPreview
 import com.example.domain.BackupSerializer
@@ -39,6 +41,7 @@ class TransitRepository(private val database: AppDatabase) {
     private val groupDao = database.routeGroupDao()
     private val configDao = database.fareConfigDao()
     private val categoryDao = database.passengerCategoryDao()
+    private val tripDao = database.tripDao()
     private val ticketDao = database.ticketDao()
 
     val allPlaces: Flow<List<PlaceEntity>> = placeDao.observeAllPlaces()
@@ -50,6 +53,7 @@ class TransitRepository(private val database: AppDatabase) {
     val fareConfig: Flow<FareConfigEntity> = configDao.observeConfig().map { it ?: FareConfigEntity() }
     val passengerCategories: Flow<List<PassengerCategoryEntity>> = categoryDao.observeAllCategories()
     val activePassengerCategories: Flow<List<PassengerCategoryEntity>> = categoryDao.observeActiveCategories()
+    val allTripsWithTickets: Flow<List<TripWithTickets>> = tripDao.observeAllTripsWithTickets()
     val allTickets: Flow<List<TicketEntity>> = ticketDao.observeAllTickets()
     val recentTickets: Flow<List<TicketEntity>> = ticketDao.observeRecentTickets(5)
 
@@ -62,8 +66,8 @@ class TransitRepository(private val database: AppDatabase) {
     suspend fun savePlace(
         editingId: Long?,
         placeName: String,
-        municipalityCity: String,
-        province: String,
+        municipalityCity: String = "",
+        province: String = "",
         registeredKm: BigDecimal,
         description: String,
         isActive: Boolean
@@ -72,8 +76,6 @@ class TransitRepository(private val database: AppDatabase) {
         val cleanCity = municipalityCity.trim()
         val cleanProvince = province.trim()
         require(cleanName.isNotEmpty()) { "Place name is required." }
-        require(cleanCity.isNotEmpty()) { "Municipality / City is required." }
-        require(cleanProvince.isNotEmpty()) { "Province is required." }
         require(registeredKm >= BigDecimal.ZERO) { "Registered Kilometer must be 0 or greater." }
 
         val existing = placeDao.findByNameIgnoreCase(cleanName)
@@ -296,6 +298,9 @@ class TransitRepository(private val database: AppDatabase) {
         require(config.minimumFare >= BigDecimal.ZERO) {
             "Minimum fare cannot be negative."
         }
+        require(config.minimumKm >= BigDecimal.ZERO) {
+            "Minimum KM cannot be negative."
+        }
         require(config.companyName.trim().isNotEmpty()) {
             "Operator / Company name is required."
         }
@@ -366,13 +371,53 @@ class TransitRepository(private val database: AppDatabase) {
         categoryDao.deleteCategoryById(category.categoryId)
     }
 
-    // --- Ticketing ---
+    // --- Trips & Ticketing ---
+
+    suspend fun saveTrip(
+        editingTripId: Long?,
+        tripName: String,
+        notes: String = ""
+    ): Result<Long> = runCatching {
+        val cleanName = tripName.trim()
+        require(cleanName.isNotEmpty()) { "Trip name is required." }
+        val now = System.currentTimeMillis()
+        if (editingTripId == null) {
+            tripDao.insertTrip(
+                TripEntity(
+                    tripName = cleanName,
+                    notes = notes.trim(),
+                    isActive = true,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        } else {
+            val current = tripDao.getTripById(editingTripId)
+                ?: throw IllegalArgumentException("Trip not found.")
+            tripDao.updateTrip(
+                current.copy(
+                    tripName = cleanName,
+                    notes = notes.trim(),
+                    updatedAt = now
+                )
+            )
+            editingTripId
+        }
+    }
+
+    suspend fun deleteTrip(tripId: Long): Result<Unit> = runCatching {
+        database.withTransaction {
+            ticketDao.deleteTicketsForTrip(tripId)
+            tripDao.deleteTripById(tripId)
+        }
+    }
 
     suspend fun issueTicket(
         calculation: FareCalculationResult.Valid,
         originPlaceId: Long,
         destinationPlaceId: Long,
-        config: FareConfigEntity
+        config: FareConfigEntity,
+        tripId: Long? = null
     ): Result<TicketEntity> = runCatching {
         val now = System.currentTimeMillis()
         val datePart = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date(now))
@@ -380,6 +425,31 @@ class TransitRepository(private val database: AppDatabase) {
         val dayPrefix = "$prefix-$datePart-"
 
         database.withTransaction {
+            val targetTrip = if (tripId != null) {
+                tripDao.getTripById(tripId)
+            } else {
+                tripDao.getLatestTripSync()
+            } ?: run {
+                val defaultName = "Trip 1"
+                val newId = tripDao.insertTrip(
+                    TripEntity(
+                        tripName = defaultName,
+                        notes = "Default active trip",
+                        isActive = true,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+                TripEntity(
+                    tripId = newId,
+                    tripName = defaultName,
+                    notes = "Default active trip",
+                    isActive = true,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+
             val existingTodayCount = ticketDao.countTicketsWithPrefix("$dayPrefix%")
             var seq = existingTodayCount + 1
             var candidateNumber = "$dayPrefix${seq.toString().padStart(4, '0')}"
@@ -420,9 +490,12 @@ class TransitRepository(private val database: AppDatabase) {
                 companyNameSnapshot = config.companyName,
                 footerSnapshot = config.ticketFooterMessage,
                 discountSummarySnapshot = discountSummary,
+                tripId = targetTrip.tripId,
+                tripNameSnapshot = targetTrip.tripName,
                 issuedAt = now
             )
             val id = ticketDao.insertTicket(ticket)
+            tripDao.updateTrip(targetTrip.copy(updatedAt = now))
             ticket.copy(ticketId = id)
         }
     }
@@ -447,6 +520,7 @@ class TransitRepository(private val database: AppDatabase) {
             routeStops = stopDao.getAllStopsSync(),
             routeGroups = groupDao.getAllGroupsSync(),
             routeGroupAssignments = groupDao.getAllAssignmentsSync(),
+            trips = tripDao.getAllTripsSync(),
             tickets = ticketDao.getAllTicketsSync()
         )
         BackupSerializer.serializeToJson(payload)
@@ -460,6 +534,7 @@ class TransitRepository(private val database: AppDatabase) {
         database.withTransaction {
             // Clear child tables first to respect foreign key constraints
             ticketDao.deleteAll()
+            tripDao.deleteAll()
             groupDao.deleteAllAssignments()
             stopDao.deleteAll()
             groupDao.deleteAllGroups()
@@ -476,6 +551,7 @@ class TransitRepository(private val database: AppDatabase) {
             stopDao.insertStops(payload.routeStops)
             groupDao.insertAllGroups(payload.routeGroups)
             groupDao.insertAssignments(payload.routeGroupAssignments)
+            tripDao.insertAll(payload.trips)
             ticketDao.insertAll(payload.tickets)
         }
     }

@@ -116,9 +116,10 @@ data class RouteGroupAssignmentEntity(
 @Entity(tableName = "fare_configurations")
 data class FareConfigEntity(
     @PrimaryKey val configId: Int = 1,
-    val defaultPesoPerKm: BigDecimal = BigDecimal("1.50"),
-    val discountPerKm: BigDecimal = BigDecimal("0.30"),
-    val minimumFare: BigDecimal = BigDecimal("15.00"),
+    val defaultPesoPerKm: BigDecimal = BigDecimal("2.78"),
+    val discountPerKm: BigDecimal = BigDecimal("0.56"),
+    val minimumFare: BigDecimal = BigDecimal("60.00"),
+    val minimumKm: BigDecimal = BigDecimal("21.00"),
     val roundingMethod: RoundingMethod = RoundingMethod.NEAREST_PESO,
     val currencyCode: String = "PHP",
     val currencySymbol: String = "₱",
@@ -145,6 +146,19 @@ data class PassengerCategoryEntity(
 )
 
 @Entity(
+    tableName = "trips",
+    indices = [Index(value = ["createdAt"])]
+)
+data class TripEntity(
+    @PrimaryKey(autoGenerate = true) val tripId: Long = 0L,
+    val tripName: String,
+    val notes: String = "",
+    val isActive: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
     tableName = "tickets",
     foreignKeys = [
         ForeignKey(
@@ -152,11 +166,18 @@ data class PassengerCategoryEntity(
             parentColumns = ["routeId"],
             childColumns = ["routeId"],
             onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = TripEntity::class,
+            parentColumns = ["tripId"],
+            childColumns = ["tripId"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
     indices = [
         Index(value = ["ticketNumber"], unique = true),
         Index(value = ["routeId"]),
+        Index(value = ["tripId"]),
         Index(value = ["issuedAt"])
     ]
 )
@@ -185,8 +206,28 @@ data class TicketEntity(
     val companyNameSnapshot: String,
     val footerSnapshot: String,
     val discountSummarySnapshot: String = "",
+    val tripId: Long? = null,
+    val tripNameSnapshot: String = "",
     val issuedAt: Long = System.currentTimeMillis()
 )
+
+data class TripWithTickets(
+    @Embedded val trip: TripEntity,
+    @Relation(
+        parentColumn = "tripId",
+        entityColumn = "tripId"
+    )
+    val tickets: List<TicketEntity>
+) {
+    val sortedTickets: List<TicketEntity>
+        get() = tickets.sortedByDescending { it.issuedAt }
+    val ticketCount: Int
+        get() = tickets.size
+    val totalPassengers: Int
+        get() = tickets.sumOf { it.passengerCount }
+    val totalGross: BigDecimal
+        get() = tickets.fold(BigDecimal.ZERO) { acc, t -> acc.add(t.totalAmount) }
+}
 
 data class RouteStopWithPlace(
     @Embedded val stop: RouteStopEntity,
@@ -225,3 +266,4 @@ data class RouteGroupWithRoutes(
     )
     val routes: List<RouteEntity>
 )
+

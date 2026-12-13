@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -72,8 +73,6 @@ fun PlacesScreen(
     onSavePlace: (
         editingId: Long?,
         placeName: String,
-        municipalityCity: String,
-        province: String,
         kmText: String,
         description: String,
         isActive: Boolean,
@@ -140,7 +139,7 @@ fun PlacesScreen(
                         TransitSearchBar(
                             query = uiState.searchQuery,
                             onQueryChange = onSearchChange,
-                            placeholder = "Search place, city, or province...",
+                            placeholder = "Search registered places...",
                             testTag = "place_search_input"
                         )
 
@@ -199,8 +198,8 @@ fun PlacesScreen(
         PlaceEditorDialog(
             existing = editingPlace,
             onDismiss = { showEditor = false },
-            onSave = { name, city, prov, km, desc, active ->
-                onSavePlace(editingPlace?.placeId, name, city, prov, km, desc, active) {
+            onSave = { name, km, desc, active ->
+                onSavePlace(editingPlace?.placeId, name, km, desc, active) {
                     showEditor = false
                 }
             }
@@ -210,7 +209,7 @@ fun PlacesScreen(
     deleteCandidate?.let { place ->
         ConfirmActionDialog(
             title = "Delete Place?",
-            body = "Delete \"${place.placeName}\" (${place.municipalityCity}, ${place.province})? Places currently used in routes cannot be deleted.",
+            body = "Delete \"${place.placeName}\"? Places currently used in routes cannot be deleted.",
             confirmLabel = "Delete",
             onConfirm = {
                 onDeletePlace(place)
@@ -262,11 +261,16 @@ private fun PlaceCard(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Text(
-                            text = "${place.municipalityCity}, ${place.province}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        val locationLabel = listOf(place.municipalityCity, place.province)
+                            .filter { it.isNotBlank() }
+                            .joinToString(", ")
+                        if (locationLabel.isNotBlank()) {
+                            Text(
+                                text = locationLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
                 Surface(
@@ -351,11 +355,9 @@ private fun PlaceCard(
 private fun PlaceEditorDialog(
     existing: PlaceEntity?,
     onDismiss: () -> Unit,
-    onSave: (name: String, city: String, province: String, km: String, description: String, isActive: Boolean) -> Unit
+    onSave: (name: String, km: String, description: String, isActive: Boolean) -> Unit
 ) {
     var name by remember(existing) { mutableStateOf(existing?.placeName ?: "") }
-    var city by remember(existing) { mutableStateOf(existing?.municipalityCity ?: "") }
-    var province by remember(existing) { mutableStateOf(existing?.province ?: "") }
     var kmText by remember(existing) {
         mutableStateOf(
             when {
@@ -371,8 +373,14 @@ private fun PlaceEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         title = {
-            Text(if (existing == null) "Register New Place" else "Edit Place")
+            Text(
+                text = if (existing == null) "Register New Place" else "Edit Place",
+                fontWeight = FontWeight.Bold
+            )
         },
         text = {
             Column(
@@ -390,26 +398,6 @@ private fun PlaceEditorDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("place_name_input")
-                )
-                OutlinedTextField(
-                    value = city,
-                    onValueChange = { city = it; localError = null },
-                    label = { Text("Municipality / City *") },
-                    placeholder = { Text("e.g. Mabalacat City") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("place_city_input")
-                )
-                OutlinedTextField(
-                    value = province,
-                    onValueChange = { province = it; localError = null },
-                    label = { Text("Province *") },
-                    placeholder = { Text("e.g. Pampanga") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("place_province_input")
                 )
                 OutlinedTextField(
                     value = kmText,
@@ -459,11 +447,9 @@ private fun PlaceEditorDialog(
                     val parsedKm = kmText.trim().toBigDecimalOrNull()
                     when {
                         name.isBlank() -> localError = "Place name is required."
-                        city.isBlank() -> localError = "Municipality / City is required."
-                        province.isBlank() -> localError = "Province is required."
                         parsedKm == null || parsedKm < java.math.BigDecimal.ZERO ->
                             localError = "Enter a valid non-negative KM value."
-                        else -> onSave(name, city, province, kmText, description, isActive)
+                        else -> onSave(name, kmText, description, isActive)
                     }
                 },
                 modifier = Modifier.testTag("save_place_button")

@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RouteGroupAssignmentEntity::class,
         FareConfigEntity::class,
         PassengerCategoryEntity::class,
+        TripEntity::class,
         TicketEntity::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(RoomConverters::class)
@@ -30,6 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun routeGroupDao(): RouteGroupDao
     abstract fun fareConfigDao(): FareConfigDao
     abstract fun passengerCategoryDao(): PassengerCategoryDao
+    abstract fun tripDao(): TripDao
     abstract fun ticketDao(): TicketDao
 
     companion object {
@@ -64,6 +66,108 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS trips (
+                        tripId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        tripName TEXT NOT NULL,
+                        notes TEXT NOT NULL,
+                        isActive INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_trips_createdAt ON trips(createdAt)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS tickets_new (
+                        ticketId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        ticketNumber TEXT NOT NULL,
+                        routeId INTEGER,
+                        routeNameSnapshot TEXT NOT NULL,
+                        originPlaceId INTEGER,
+                        originNameSnapshot TEXT NOT NULL,
+                        originKmSnapshot TEXT NOT NULL,
+                        destinationPlaceId INTEGER,
+                        destinationNameSnapshot TEXT NOT NULL,
+                        destinationKmSnapshot TEXT NOT NULL,
+                        distanceKm TEXT NOT NULL,
+                        ratePerKm TEXT NOT NULL,
+                        passengerCategoryName TEXT NOT NULL,
+                        discountPercent TEXT NOT NULL,
+                        passengerCount INTEGER NOT NULL,
+                        baseFarePerPassenger TEXT NOT NULL,
+                        discountAmountPerPassenger TEXT NOT NULL,
+                        finalFarePerPassenger TEXT NOT NULL,
+                        totalAmount TEXT NOT NULL,
+                        minimumFareApplied INTEGER NOT NULL,
+                        roundingMethodSnapshot TEXT NOT NULL,
+                        companyNameSnapshot TEXT NOT NULL,
+                        footerSnapshot TEXT NOT NULL,
+                        discountSummarySnapshot TEXT NOT NULL,
+                        tripId INTEGER,
+                        tripNameSnapshot TEXT NOT NULL,
+                        issuedAt INTEGER NOT NULL,
+                        FOREIGN KEY(routeId) REFERENCES routes(routeId) ON UPDATE NO ACTION ON DELETE SET NULL,
+                        FOREIGN KEY(tripId) REFERENCES trips(tripId) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO tickets_new (
+                        ticketId, ticketNumber, routeId, routeNameSnapshot,
+                        originPlaceId, originNameSnapshot, originKmSnapshot,
+                        destinationPlaceId, destinationNameSnapshot, destinationKmSnapshot,
+                        distanceKm, ratePerKm, passengerCategoryName, discountPercent,
+                        passengerCount, baseFarePerPassenger, discountAmountPerPassenger,
+                        finalFarePerPassenger, totalAmount, minimumFareApplied,
+                        roundingMethodSnapshot, companyNameSnapshot, footerSnapshot,
+                        discountSummarySnapshot, tripId, tripNameSnapshot, issuedAt
+                    )
+                    SELECT
+                        ticketId, ticketNumber, routeId, routeNameSnapshot,
+                        originPlaceId, originNameSnapshot, originKmSnapshot,
+                        destinationPlaceId, destinationNameSnapshot, destinationKmSnapshot,
+                        distanceKm, ratePerKm, passengerCategoryName, discountPercent,
+                        passengerCount, baseFarePerPassenger, discountAmountPerPassenger,
+                        finalFarePerPassenger, totalAmount, minimumFareApplied,
+                        roundingMethodSnapshot, companyNameSnapshot, footerSnapshot,
+                        discountSummarySnapshot, NULL, '', issuedAt
+                    FROM tickets
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE tickets")
+                db.execSQL("ALTER TABLE tickets_new RENAME TO tickets")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_tickets_ticketNumber ON tickets(ticketNumber)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_tickets_routeId ON tickets(routeId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_tickets_tripId ON tickets(tripId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_tickets_issuedAt ON tickets(issuedAt)")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE fare_configurations ADD COLUMN minimumKm TEXT NOT NULL DEFAULT '21.00'"
+                )
+                db.execSQL(
+                    """
+                    UPDATE fare_configurations
+                    SET defaultPesoPerKm = '2.78',
+                        discountPerKm = '0.56',
+                        minimumFare = '60.00',
+                        minimumKm = '21.00'
+                    WHERE defaultPesoPerKm = '1.50' AND minimumFare = '15.00'
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -71,10 +175,11 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "byahefare_offline.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }
         }
     }
 }
+

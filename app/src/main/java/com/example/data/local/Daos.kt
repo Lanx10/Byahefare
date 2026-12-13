@@ -200,6 +200,40 @@ interface PassengerCategoryDao {
 }
 
 @Dao
+interface TripDao {
+    @Transaction
+    @Query("SELECT * FROM trips ORDER BY createdAt DESC, tripId DESC")
+    fun observeAllTripsWithTickets(): Flow<List<TripWithTickets>>
+
+    @Query("SELECT * FROM trips ORDER BY createdAt DESC, tripId DESC")
+    fun observeAllTrips(): Flow<List<TripEntity>>
+
+    @Query("SELECT * FROM trips ORDER BY tripId ASC")
+    suspend fun getAllTripsSync(): List<TripEntity>
+
+    @Query("SELECT * FROM trips WHERE tripId = :tripId LIMIT 1")
+    suspend fun getTripById(tripId: Long): TripEntity?
+
+    @Query("SELECT * FROM trips ORDER BY createdAt DESC, tripId DESC LIMIT 1")
+    suspend fun getLatestTripSync(): TripEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTrip(trip: TripEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(trips: List<TripEntity>)
+
+    @Update
+    suspend fun updateTrip(trip: TripEntity)
+
+    @Query("DELETE FROM trips WHERE tripId = :tripId")
+    suspend fun deleteTripById(tripId: Long)
+
+    @Query("DELETE FROM trips")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface TicketDao {
     @Query("SELECT * FROM tickets ORDER BY issuedAt DESC")
     fun observeAllTickets(): Flow<List<TicketEntity>>
@@ -222,6 +256,10 @@ interface TicketDao {
     @Query("DELETE FROM tickets WHERE ticketId = :ticketId")
     suspend fun deleteTicketById(ticketId: Long)
 
+    @Query("DELETE FROM tickets WHERE tripId = :tripId")
+    suspend fun deleteTicketsForTrip(tripId: Long)
+
     @Query("DELETE FROM tickets")
     suspend fun deleteAll()
 }
+
