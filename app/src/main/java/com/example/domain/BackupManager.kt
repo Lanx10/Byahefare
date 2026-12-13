@@ -87,6 +87,11 @@ object BackupSerializer {
                         put("municipalityCity", p.municipalityCity)
                         put("province", p.province)
                         put("registeredKm", p.registeredKm.toPlainString())
+                        if (p.expressRegisteredKm != null) {
+                            put("expressRegisteredKm", p.expressRegisteredKm.toPlainString())
+                        } else {
+                            put("expressRegisteredKm", JSONObject.NULL)
+                        }
                         put("description", p.description)
                         put("isActive", p.isActive)
                         put("createdAt", p.createdAt)
@@ -189,6 +194,7 @@ object BackupSerializer {
                         put("companyNameSnapshot", t.companyNameSnapshot)
                         put("footerSnapshot", t.footerSnapshot)
                         put("discountSummarySnapshot", t.discountSummarySnapshot)
+                        put("isExpress", t.isExpress)
                         put("tripId", t.tripId ?: JSONObject.NULL)
                         put("tripNameSnapshot", t.tripNameSnapshot)
                         put("issuedAt", t.issuedAt)
@@ -278,6 +284,11 @@ object BackupSerializer {
                     municipalityCity = obj.optString("municipalityCity", "").trim(),
                     province = obj.optString("province", "").trim(),
                     registeredKm = parsePositiveOrZeroDecimal(obj.getString("registeredKm"), "registeredKm"),
+                    expressRegisteredKm = if (!obj.has("expressRegisteredKm") || obj.isNull("expressRegisteredKm") || obj.optString("expressRegisteredKm").isBlank()) {
+                        null
+                    } else {
+                        parsePositiveOrZeroDecimal(obj.getString("expressRegisteredKm"), "expressRegisteredKm")
+                    },
                     description = obj.optString("description", ""),
                     isActive = obj.optBoolean("isActive", true),
                     createdAt = obj.optLong("createdAt", exportedAt),
@@ -411,6 +422,7 @@ object BackupSerializer {
                     companyNameSnapshot = obj.optString("companyNameSnapshot", "ByaheFare Transit Lines"),
                     footerSnapshot = obj.optString("footerSnapshot", ""),
                     discountSummarySnapshot = obj.optString("discountSummarySnapshot", ""),
+                    isExpress = obj.optBoolean("isExpress", false),
                     tripId = safeTripId,
                     tripNameSnapshot = obj.optString("tripNameSnapshot", ""),
                     issuedAt = obj.getLong("issuedAt")

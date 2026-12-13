@@ -21,6 +21,7 @@ data class PlaceEntity(
     val municipalityCity: String,
     val province: String,
     val registeredKm: BigDecimal,
+    val expressRegisteredKm: BigDecimal? = null,
     val description: String = "",
     val isActive: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
@@ -206,6 +207,7 @@ data class TicketEntity(
     val companyNameSnapshot: String,
     val footerSnapshot: String,
     val discountSummarySnapshot: String = "",
+    val isExpress: Boolean = false,
     val tripId: Long? = null,
     val tripNameSnapshot: String = "",
     val issuedAt: Long = System.currentTimeMillis()

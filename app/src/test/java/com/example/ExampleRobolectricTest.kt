@@ -274,6 +274,66 @@ class ExampleRobolectricTest {
         assertEquals(BigDecimal("60.00"), cfg.minimumFare)
         assertEquals(BigDecimal("21.00"), cfg.minimumKm)
     }
+
+    @Test
+    fun `express registered km saves on place, preserves in backup, and records express ticket`() = runTest {
+        repository.ensureInitialized()
+        val cfg = repository.fareConfig.first()
+
+        repository.savePlace(
+            editingId = null,
+            placeName = "Express Hub North",
+            registeredKm = BigDecimal("120.00"),
+            expressRegisteredKm = BigDecimal("95.00"),
+            description = "SCTEX shortcut",
+            isActive = true
+        ).getOrThrow()
+
+        val savedPlace = repository.allPlaces.first().first { it.placeName == "Express Hub North" }
+        assertEquals(BigDecimal("120.00"), savedPlace.registeredKm)
+        assertEquals(BigDecimal("95.00"), savedPlace.expressRegisteredKm)
+
+        // Regular vs Express distance using the express KM
+        val expressCalc = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = 1L,
+                routeName = "Pasay City – Lingayen",
+                originPlaceId = 1L,
+                originName = "Pasay City",
+                originSequence = 0,
+                originKm = BigDecimal("0.00"),
+                destinationPlaceId = savedPlace.placeId,
+                destinationName = savedPlace.placeName,
+                destinationSequence = 1,
+                destinationKm = savedPlace.expressRegisteredKm!!,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
+                roundingMethod = cfg.roundingMethod,
+                passengerCategoryName = "Regular",
+                isDiscountApplied = false,
+                discountPerKm = cfg.discountPerKm,
+                isExpressMode = true,
+                passengerCount = 1
+            )
+        ) as FareCalculationResult.Valid
+
+        assertEquals(BigDecimal("95.00"), expressCalc.distanceKm)
+        assertTrue(expressCalc.isExpressMode)
+
+        val expressTicket = repository.issueTicket(expressCalc, 1L, savedPlace.placeId, cfg).getOrThrow()
+        assertTrue(expressTicket.isExpress)
+
+        val backupJson = repository.exportBackupJson().getOrThrow()
+        val preview = BackupSerializer.parseAndValidate(backupJson).getOrThrow()
+        repository.restoreFromBackup(preview.payload).getOrThrow()
+
+        val restoredPlace = repository.allPlaces.first().first { it.placeName == "Express Hub North" }
+        assertEquals(BigDecimal("95.00"), restoredPlace.expressRegisteredKm)
+        val restoredTicket = repository.allTickets.first().first { it.ticketNumber == expressTicket.ticketNumber }
+        assertTrue(restoredTicket.isExpress)
+    }
 }
 
 

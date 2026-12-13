@@ -74,6 +74,7 @@ fun PlacesScreen(
         editingId: Long?,
         placeName: String,
         kmText: String,
+        expressKmText: String,
         description: String,
         isActive: Boolean,
         onSuccess: () -> Unit
@@ -198,8 +199,8 @@ fun PlacesScreen(
         PlaceEditorDialog(
             existing = editingPlace,
             onDismiss = { showEditor = false },
-            onSave = { name, km, desc, active ->
-                onSavePlace(editingPlace?.placeId, name, km, desc, active) {
+            onSave = { name, km, expressKm, desc, active ->
+                onSavePlace(editingPlace?.placeId, name, km, expressKm, desc, active) {
                     showEditor = false
                 }
             }
@@ -273,16 +274,32 @@ private fun PlaceCard(
                         }
                     }
                 }
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = MoneyFormatter.formatKm(place.registeredKm),
-                        style = MonoMetricMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = MoneyFormatter.formatKm(place.registeredKm),
+                            style = MonoMetricMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    place.expressRegisteredKm?.let { expKm ->
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.secondaryContainer
+                        ) {
+                            Text(
+                                text = "Express ${MoneyFormatter.formatKm(expKm)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -355,7 +372,7 @@ private fun PlaceCard(
 private fun PlaceEditorDialog(
     existing: PlaceEntity?,
     onDismiss: () -> Unit,
-    onSave: (name: String, km: String, description: String, isActive: Boolean) -> Unit
+    onSave: (name: String, km: String, expressKm: String, description: String, isActive: Boolean) -> Unit
 ) {
     var name by remember(existing) { mutableStateOf(existing?.placeName ?: "") }
     var kmText by remember(existing) {
@@ -365,6 +382,14 @@ private fun PlaceEditorDialog(
                 existing.registeredKm.compareTo(java.math.BigDecimal.ZERO) == 0 -> "00"
                 else -> existing.registeredKm.stripTrailingZeros().toPlainString()
             }
+        )
+    }
+    var expressKmText by remember(existing) {
+        mutableStateOf(
+            existing?.expressRegisteredKm?.let {
+                if (it.compareTo(java.math.BigDecimal.ZERO) == 0) "00"
+                else it.stripTrailingZeros().toPlainString()
+            } ?: ""
         )
     }
     var description by remember(existing) { mutableStateOf(existing?.description ?: "") }
@@ -412,6 +437,18 @@ private fun PlaceEditorDialog(
                         .testTag("place_km_input")
                 )
                 OutlinedTextField(
+                    value = expressKmText,
+                    onValueChange = { expressKmText = it; localError = null },
+                    label = { Text("Express Registered KM (Optional)") },
+                    placeholder = { Text("Leave blank if same as regular KM") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    supportingText = { Text("Only used when Express button is turned ON on Calculator") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("place_express_km_input")
+                )
+                OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("Description (Optional)") },
@@ -445,11 +482,19 @@ private fun PlaceEditorDialog(
             Button(
                 onClick = {
                     val parsedKm = kmText.trim().toBigDecimalOrNull()
+                    val parsedExpressKm = if (expressKmText.trim().isEmpty()) {
+                        null
+                    } else {
+                        expressKmText.trim().toBigDecimalOrNull()
+                    }
                     when {
                         name.isBlank() -> localError = "Place name is required."
                         parsedKm == null || parsedKm < java.math.BigDecimal.ZERO ->
                             localError = "Enter a valid non-negative KM value."
-                        else -> onSave(name, kmText, description, isActive)
+                        expressKmText.trim().isNotEmpty() &&
+                            (parsedExpressKm == null || parsedExpressKm < java.math.BigDecimal.ZERO) ->
+                            localError = "Enter a valid non-negative Express KM or leave blank."
+                        else -> onSave(name, kmText, expressKmText, description, isActive)
                     }
                 },
                 modifier = Modifier.testTag("save_place_button")

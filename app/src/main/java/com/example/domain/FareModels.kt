@@ -41,6 +41,7 @@ data class FareCalculationInput(
     val passengerCategoryName: String = "Regular",
     val isDiscountApplied: Boolean = false,
     val discountPerKm: BigDecimal = BigDecimal.ZERO,
+    val isExpressMode: Boolean = false,
     val passengerCount: Int,
     val currencySymbol: String = "₱"
 )
@@ -65,6 +66,7 @@ sealed interface FareCalculationResult {
         val isDiscountApplied: Boolean,
         val discountPerKmAmount: BigDecimal,
         val discountAmountPerPassenger: BigDecimal,
+        val isExpressMode: Boolean = false,
         val finalFarePerPassenger: BigDecimal,
         val passengerCount: Int,
         val totalAmount: BigDecimal,

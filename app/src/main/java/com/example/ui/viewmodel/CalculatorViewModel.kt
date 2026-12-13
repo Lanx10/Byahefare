@@ -11,12 +11,21 @@ import com.example.data.repository.TransitRepository
 import com.example.domain.FareCalculationInput
 import com.example.domain.FareCalculationResult
 import com.example.domain.FareCalculatorEngine
+import com.example.domain.MoneyFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+data class TicketRecordedNotice(
+    val id: Long,
+    val ticketNumber: String,
+    val amountText: String,
+    val tripName: String,
+    val isExpress: Boolean
+)
 
 data class CalculatorUiState(
     val activeRoutes: List<RouteWithStops> = emptyList(),
@@ -25,6 +34,7 @@ data class CalculatorUiState(
     val selectedOriginStop: RouteStopWithPlace? = null,
     val selectedDestinationStop: RouteStopWithPlace? = null,
     val isDiscountApplied: Boolean = false,
+    val isExpressMode: Boolean = false,
     val passengerCount: Int = 1,
     val calculationResult: FareCalculationResult? = null,
     val trips: List<TripWithTickets> = emptyList(),
@@ -33,7 +43,7 @@ data class CalculatorUiState(
     val ungroupedTickets: List<TicketEntity> = emptyList(),
     val tickets: List<TicketEntity> = emptyList(),
     val ticketSearchQuery: String = "",
-    val lastIssuedTicket: TicketEntity? = null,
+    val ticketRecordedNotice: TicketRecordedNotice? = null,
     val message: String? = null,
     val errorMessage: String? = null
 )
@@ -45,30 +55,42 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
     private val selectedDestinationStopId = MutableStateFlow<Long?>(null)
     private val selectedTripId = MutableStateFlow<Long?>(null)
     private val isDiscountApplied = MutableStateFlow(false)
+    private val isExpressMode = MutableStateFlow(false)
     private val passengerCount = MutableStateFlow(1)
     private val ticketSearchQuery = MutableStateFlow("")
-    private val lastIssuedTicket = MutableStateFlow<TicketEntity?>(null)
+    private val ticketRecordedNotice = MutableStateFlow<TicketRecordedNotice?>(null)
     private val message = MutableStateFlow<String?>(null)
     private val errorMessage = MutableStateFlow<String?>(null)
 
-    private val selectionFlow = combine(
+    private val baseSelectionFlow = combine(
         selectedRouteId,
         selectedOriginStopId,
         selectedDestinationStopId,
         isDiscountApplied,
         passengerCount
-    ) { rId, oId, dId, discounted, count ->
-        SelectionState(rId, oId, dId, discounted, count)
+    ) { routeId, originStopId, destinationStopId, discountApplied, paxCount ->
+        SelectionState(
+            routeId = routeId,
+            originStopId = originStopId,
+            destinationStopId = destinationStopId,
+            isDiscountApplied = discountApplied,
+            isExpressMode = false,
+            passengerCount = paxCount
+        )
+    }
+
+    private val selectionFlow = combine(baseSelectionFlow, isExpressMode) { base, express ->
+        base.copy(isExpressMode = express)
     }
 
     private val tripAndFeedbackFlow = combine(
         selectedTripId,
         ticketSearchQuery,
-        lastIssuedTicket,
+        ticketRecordedNotice,
         message,
         errorMessage
-    ) { tId, query, issued, msg, err ->
-        TripAndFeedbackState(tId, query, issued, msg, err)
+    ) { tId, query, notice, msg, err ->
+        TripAndFeedbackState(tId, query, notice, msg, err)
     }
 
     val uiState: StateFlow<CalculatorUiState> = combine(
@@ -109,6 +131,16 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
 
         val calcResult = if (route != null && originStop != null && destinationStop != null) {
             val effectiveRate = route.route.pesoPerKmRate ?: config.defaultPesoPerKm
+            val effectiveOriginKm = if (sel.isExpressMode) {
+                originStop.place.expressRegisteredKm ?: originStop.stop.routeKmPosition
+            } else {
+                originStop.stop.routeKmPosition
+            }
+            val effectiveDestKm = if (sel.isExpressMode) {
+                destinationStop.place.expressRegisteredKm ?: destinationStop.stop.routeKmPosition
+            } else {
+                destinationStop.stop.routeKmPosition
+            }
             FareCalculatorEngine.calculate(
                 FareCalculationInput(
                     routeId = route.route.routeId,
@@ -116,11 +148,11 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                     originPlaceId = originStop.place.placeId,
                     originName = originStop.place.placeName,
                     originSequence = originStop.stop.stopSequence,
-                    originKm = originStop.stop.routeKmPosition,
+                    originKm = effectiveOriginKm,
                     destinationPlaceId = destinationStop.place.placeId,
                     destinationName = destinationStop.place.placeName,
                     destinationSequence = destinationStop.stop.stopSequence,
-                    destinationKm = destinationStop.stop.routeKmPosition,
+                    destinationKm = effectiveDestKm,
                     effectiveRatePerKm = effectiveRate,
                     usesCustomRouteRate = route.route.pesoPerKmRate != null,
                     minimumFare = config.minimumFare,
@@ -129,6 +161,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                     passengerCategoryName = if (sel.isDiscountApplied) "Discounted" else "Regular",
                     isDiscountApplied = sel.isDiscountApplied,
                     discountPerKm = config.discountPerKm,
+                    isExpressMode = sel.isExpressMode,
                     passengerCount = sel.passengerCount,
                     currencySymbol = config.currencySymbol
                 )
@@ -171,6 +204,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             selectedOriginStop = originStop,
             selectedDestinationStop = destinationStop,
             isDiscountApplied = sel.isDiscountApplied,
+            isExpressMode = sel.isExpressMode,
             passengerCount = sel.passengerCount,
             calculationResult = calcResult,
             trips = trips,
@@ -179,7 +213,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             ungroupedTickets = ungrouped,
             tickets = filteredTickets,
             ticketSearchQuery = tfb.ticketQuery,
-            lastIssuedTicket = tfb.lastIssued,
+            ticketRecordedNotice = tfb.recordedNotice,
             message = tfb.message,
             errorMessage = tfb.error
         )
@@ -276,6 +310,10 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         isDiscountApplied.value = applied
     }
 
+    fun setExpressMode(enabled: Boolean) {
+        isExpressMode.value = enabled
+    }
+
     fun setPassengerCount(count: Int) {
         passengerCount.value = count.coerceIn(1, 50)
     }
@@ -302,16 +340,21 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                 if (selectedTripId.value == null && ticket.tripId != null) {
                     selectedTripId.value = ticket.tripId
                 }
-                lastIssuedTicket.value = ticket
-                message.value = "Ticket ${ticket.ticketNumber} issued (${ticket.tripNameSnapshot})!"
+                ticketRecordedNotice.value = TicketRecordedNotice(
+                    id = System.nanoTime(),
+                    ticketNumber = ticket.ticketNumber,
+                    amountText = MoneyFormatter.formatCurrency(ticket.totalAmount, state.config.currencySymbol),
+                    tripName = ticket.tripNameSnapshot,
+                    isExpress = ticket.isExpress
+                )
             }.onFailure { ex ->
                 errorMessage.value = ex.message ?: "Failed to generate ticket."
             }
         }
     }
 
-    fun dismissIssuedTicket() {
-        lastIssuedTicket.value = null
+    fun dismissTicketRecordedNotice() {
+        ticketRecordedNotice.value = null
     }
 
     fun onTicketSearchChange(query: String) {
@@ -342,15 +385,15 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         val originStopId: Long?,
         val destinationStopId: Long?,
         val isDiscountApplied: Boolean,
+        val isExpressMode: Boolean,
         val passengerCount: Int
     )
 
     private data class TripAndFeedbackState(
         val tripId: Long?,
         val ticketQuery: String,
-        val lastIssued: TicketEntity?,
+        val recordedNotice: TicketRecordedNotice?,
         val message: String?,
         val error: String?
     )
 }
-

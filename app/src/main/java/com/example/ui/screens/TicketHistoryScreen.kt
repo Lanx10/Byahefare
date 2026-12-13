@@ -891,6 +891,14 @@ private fun TicketHistoryRowCard(
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.align(Alignment.CenterVertically)
                     )
+                    if (ticket.isExpress) {
+                        StatusPill(
+                            label = "Express",
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
+                    }
                     Text(
                         text = dateFormat.format(Date(ticket.issuedAt)),
                         style = MaterialTheme.typography.bodySmall,

@@ -80,6 +80,7 @@ class PlacesViewModel(private val repository: TransitRepository) : ViewModel() {
         editingId: Long?,
         placeName: String,
         kmText: String,
+        expressKmText: String,
         description: String,
         isActive: Boolean,
         onSuccess: () -> Unit
@@ -89,6 +90,16 @@ class PlacesViewModel(private val repository: TransitRepository) : ViewModel() {
             errorMessage.value = "Enter a valid non-negative kilometer distance."
             return
         }
+        val parsedExpressKm: BigDecimal? = if (expressKmText.trim().isEmpty()) {
+            null
+        } else {
+            val v = expressKmText.trim().toBigDecimalOrNull()
+            if (v == null || v < BigDecimal.ZERO) {
+                errorMessage.value = "Enter a valid non-negative Express kilometer or leave blank."
+                return
+            }
+            v
+        }
         viewModelScope.launch {
             repository.savePlace(
                 editingId = editingId,
@@ -96,6 +107,7 @@ class PlacesViewModel(private val repository: TransitRepository) : ViewModel() {
                 municipalityCity = "",
                 province = "",
                 registeredKm = parsedKm,
+                expressRegisteredKm = parsedExpressKm,
                 description = description,
                 isActive = isActive
             ).onSuccess {
@@ -115,6 +127,7 @@ class PlacesViewModel(private val repository: TransitRepository) : ViewModel() {
                 municipalityCity = place.municipalityCity,
                 province = place.province,
                 registeredKm = place.registeredKm,
+                expressRegisteredKm = place.expressRegisteredKm,
                 description = place.description,
                 isActive = !place.isActive
             ).onSuccess {

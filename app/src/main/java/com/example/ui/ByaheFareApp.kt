@@ -1,17 +1,31 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Calculate
@@ -22,6 +36,7 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DirectionsBus
@@ -42,6 +57,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -52,7 +68,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -73,12 +91,16 @@ import com.example.ui.screens.RouteGroupsScreen
 import com.example.ui.screens.RoutesScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TicketHistoryScreen
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.SignalEmerald
 import com.example.ui.viewmodel.CalculatorViewModel
 import com.example.ui.viewmodel.DashboardViewModel
 import com.example.ui.viewmodel.PlacesViewModel
 import com.example.ui.viewmodel.RoutesViewModel
 import com.example.ui.viewmodel.SettingsViewModel
 import com.example.ui.viewmodel.TransitViewModelFactory
+import kotlinx.coroutines.delay
 
 private enum class CompactTab(
     val label: String,
@@ -142,6 +164,13 @@ fun ByaheFareApp() {
             routesVm.clearFeedback()
             calculatorVm.clearFeedback()
             settingsVm.clearFeedback()
+        }
+    }
+
+    LaunchedEffect(calculatorState.ticketRecordedNotice?.id) {
+        if (calculatorState.ticketRecordedNotice != null) {
+            delay(2600)
+            calculatorVm.dismissTicketRecordedNotice()
         }
     }
 
@@ -326,9 +355,9 @@ fun ByaheFareApp() {
                                 onSelectOrigin = calculatorVm::selectOriginStop,
                                 onSelectDestination = calculatorVm::selectDestinationStop,
                                 onSetDiscountApplied = calculatorVm::setDiscountApplied,
+                                onSetExpressMode = calculatorVm::setExpressMode,
                                 onSetPassengerCount = calculatorVm::setPassengerCount,
                                 onIssueTicket = calculatorVm::issueTicket,
-                                onDismissIssuedTicket = calculatorVm::dismissIssuedTicket,
                                 onGoToRoutes = { navigateTo(AppDestination.ROUTES) }
                             )
 
@@ -394,6 +423,72 @@ fun ByaheFareApp() {
                                 onConfirmRestoreBackup = settingsVm::confirmRestoreBackup,
                                 onCancelRestorePreview = settingsVm::cancelRestorePreview
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top-right sliding notification when a ticket is recorded (no blocking popup)
+        val notice = calculatorState.ticketRecordedNotice
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = 12.dp, end = 12.dp),
+            contentAlignment = Alignment.TopEnd
+        ) {
+            AnimatedVisibility(
+                visible = notice != null,
+                enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+            ) {
+                if (notice != null) {
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.5.dp, SignalEmerald),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .widthIn(max = 280.dp)
+                            .clickable { calculatorVm.dismissTicketRecordedNotice() }
+                            .testTag("ticket_recorded_notification")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Ticket recorded",
+                                tint = SignalEmerald,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
+                                Text(
+                                    text = "Ticket is recorded",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(notice.ticketNumber)
+                                        append(" • ")
+                                        append(notice.amountText)
+                                        if (notice.isExpress) {
+                                            append(" • Express")
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

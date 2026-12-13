@@ -98,6 +98,7 @@ object FareCalculatorEngine {
             isDiscountApplied = input.isDiscountApplied,
             discountPerKmAmount = appliedDiscountPerKm.setScale(2, RoundingMode.HALF_UP),
             discountAmountPerPassenger = discountAmountPerPassenger,
+            isExpressMode = input.isExpressMode,
             finalFarePerPassenger = finalFarePerPassenger,
             passengerCount = input.passengerCount,
             totalAmount = totalAmount,

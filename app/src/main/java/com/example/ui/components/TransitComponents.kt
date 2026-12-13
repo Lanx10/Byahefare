@@ -396,12 +396,23 @@ fun TicketReceiptCard(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (ticket.tripNameSnapshot.isNotBlank()) {
-                    StatusPill(
-                        label = "Trip: ${ticket.tripNameSnapshot}",
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
+                if (ticket.tripNameSnapshot.isNotBlank() || ticket.isExpress) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (ticket.tripNameSnapshot.isNotBlank()) {
+                            StatusPill(
+                                label = "Trip: ${ticket.tripNameSnapshot}",
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        if (ticket.isExpress) {
+                            StatusPill(
+                                label = "Express",
+                                containerColor = MaterialTheme.colorScheme.tertiary,
+                                contentColor = MaterialTheme.colorScheme.onTertiary
+                            )
+                        }
+                    }
                 }
                 Text(
                     text = dateFormat.format(Date(ticket.issuedAt)),

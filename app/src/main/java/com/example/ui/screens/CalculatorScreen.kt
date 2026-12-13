@@ -23,13 +23,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -65,7 +67,6 @@ import com.example.domain.FareCalculationResult
 import com.example.domain.MoneyFormatter
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
-import com.example.ui.components.TicketReceiptCard
 import com.example.ui.components.TripEditorDialog
 import com.example.ui.theme.FareDisplayHero
 import com.example.ui.theme.MonoMetricMedium
@@ -80,9 +81,9 @@ fun CalculatorScreen(
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
     onSetDiscountApplied: (Boolean) -> Unit,
+    onSetExpressMode: (Boolean) -> Unit,
     onSetPassengerCount: (Int) -> Unit,
     onIssueTicket: () -> Unit,
-    onDismissIssuedTicket: () -> Unit,
     onGoToRoutes: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -147,6 +148,7 @@ fun CalculatorScreen(
                                 onSelectOrigin = onSelectOrigin,
                                 onSelectDestination = onSelectDestination,
                                 onSetDiscountApplied = onSetDiscountApplied,
+                                onSetExpressMode = onSetExpressMode,
                                 onSetPassengerCount = onSetPassengerCount,
                                 modifier = Modifier.weight(1f)
                             )
@@ -165,6 +167,7 @@ fun CalculatorScreen(
                             onSelectOrigin = onSelectOrigin,
                             onSelectDestination = onSelectDestination,
                             onSetDiscountApplied = onSetDiscountApplied,
+                            onSetExpressMode = onSetExpressMode,
                             onSetPassengerCount = onSetPassengerCount
                         )
                         SimpleBigFarePanel(
@@ -175,33 +178,6 @@ fun CalculatorScreen(
                 }
             }
         }
-    }
-
-    uiState.lastIssuedTicket?.let { ticket ->
-        AlertDialog(
-            onDismissRequest = onDismissIssuedTicket,
-            containerColor = Color.White,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            textContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text("Ticket Issued", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    TicketReceiptCard(
-                        ticket = ticket,
-                        currencySymbol = uiState.config.currencySymbol,
-                        showBreakdown = uiState.config.showBreakdownOnTicket
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = onDismissIssuedTicket,
-                    modifier = Modifier.testTag("close_issued_ticket_button")
-                ) {
-                    Text("Done")
-                }
-            }
-        )
     }
 
     if (showNewTripDialog) {
@@ -230,6 +206,7 @@ private fun SelectionPanel(
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
     onSetDiscountApplied: (Boolean) -> Unit,
+    onSetExpressMode: (Boolean) -> Unit,
     onSetPassengerCount: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -404,13 +381,18 @@ private fun SelectionPanel(
                 expanded = originMenuExpanded,
                 onExpandedChange = { originMenuExpanded = it }
             ) {
+                val originDisplayKm = originStop?.let {
+                    if (uiState.isExpressMode) it.place.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
+                }
                 OutlinedTextField(
-                    value = originStop?.let {
-                        "${it.place.placeName} (${MoneyFormatter.formatKm(it.stop.routeKmPosition)})"
-                    } ?: "",
+                    value = if (originStop != null && originDisplayKm != null) {
+                        "${originStop.place.placeName} (${MoneyFormatter.formatKm(originDisplayKm)})"
+                    } else {
+                        ""
+                    },
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("From") },
+                    label = { Text(if (uiState.isExpressMode) "From (Express KM)" else "From") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = originMenuExpanded) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -419,12 +401,18 @@ private fun SelectionPanel(
                 )
                 ExposedDropdownMenu(
                     expanded = originMenuExpanded,
-                    onDismissRequest = { originMenuExpanded = false }
+                    onDismissRequest = { originMenuExpanded = false },
+                    modifier = Modifier.background(Color.White)
                 ) {
                     orderedStops.dropLast(1).forEach { stop ->
+                        val stopKm = if (uiState.isExpressMode) {
+                            stop.place.expressRegisteredKm ?: stop.stop.routeKmPosition
+                        } else {
+                            stop.stop.routeKmPosition
+                        }
                         DropdownMenuItem(
                             text = {
-                                Text("${stop.place.placeName} (${MoneyFormatter.formatKm(stop.stop.routeKmPosition)})")
+                                Text("${stop.place.placeName} (${MoneyFormatter.formatKm(stopKm)})")
                             },
                             onClick = {
                                 onSelectOrigin(stop.stop.stopId)
@@ -440,13 +428,18 @@ private fun SelectionPanel(
                 expanded = destMenuExpanded,
                 onExpandedChange = { destMenuExpanded = it }
             ) {
+                val destDisplayKm = destinationStop?.let {
+                    if (uiState.isExpressMode) it.place.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
+                }
                 OutlinedTextField(
-                    value = destinationStop?.let {
-                        "${it.place.placeName} (${MoneyFormatter.formatKm(it.stop.routeKmPosition)})"
-                    } ?: "",
+                    value = if (destinationStop != null && destDisplayKm != null) {
+                        "${destinationStop.place.placeName} (${MoneyFormatter.formatKm(destDisplayKm)})"
+                    } else {
+                        ""
+                    },
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("To") },
+                    label = { Text(if (uiState.isExpressMode) "To (Express KM)" else "To") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = destMenuExpanded) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -455,14 +448,20 @@ private fun SelectionPanel(
                 )
                 ExposedDropdownMenu(
                     expanded = destMenuExpanded,
-                    onDismissRequest = { destMenuExpanded = false }
+                    onDismissRequest = { destMenuExpanded = false },
+                    modifier = Modifier.background(Color.White)
                 ) {
                     orderedStops.forEach { stop ->
                         val isAfterOrigin = originStop != null && stop.stop.stopSequence > originStop.stop.stopSequence
+                        val stopKm = if (uiState.isExpressMode) {
+                            stop.place.expressRegisteredKm ?: stop.stop.routeKmPosition
+                        } else {
+                            stop.stop.routeKmPosition
+                        }
                         DropdownMenuItem(
                             text = {
                                 val suffix = if (!isAfterOrigin) " (Before/Same)" else ""
-                                Text("${stop.place.placeName} (${MoneyFormatter.formatKm(stop.stop.routeKmPosition)})$suffix")
+                                Text("${stop.place.placeName} (${MoneyFormatter.formatKm(stopKm)})$suffix")
                             },
                             enabled = isAfterOrigin,
                             onClick = {
@@ -516,6 +515,56 @@ private fun SelectionPanel(
                         checked = uiState.isDiscountApplied,
                         onCheckedChange = onSetDiscountApplied,
                         modifier = Modifier.testTag("calc_discount_switch")
+                    )
+                }
+            }
+
+            // Express Mode Toggle Button (ON / OFF)
+            if (uiState.isExpressMode) {
+                Button(
+                    onClick = { onSetExpressMode(false) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("calc_express_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = "Express mode on",
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Express: ON (Using Express KM)",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onSetExpressMode(true) },
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("calc_express_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = "Express mode off",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Express: OFF (Tap for Express KM)",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -735,6 +784,14 @@ private fun SimpleBigFarePanel(
                                             label = minLabel,
                                             containerColor = MaterialTheme.colorScheme.surface,
                                             contentColor = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
+                                    }
+                                    if (result.isExpressMode) {
+                                        StatusPill(
+                                            label = "Express",
+                                            containerColor = MaterialTheme.colorScheme.tertiary,
+                                            contentColor = MaterialTheme.colorScheme.onTertiary,
                                             modifier = Modifier.align(Alignment.CenterVertically)
                                         )
                                     }

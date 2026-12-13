@@ -69,6 +69,7 @@ class TransitRepository(private val database: AppDatabase) {
         municipalityCity: String = "",
         province: String = "",
         registeredKm: BigDecimal,
+        expressRegisteredKm: BigDecimal? = null,
         description: String,
         isActive: Boolean
     ): Result<Unit> = runCatching {
@@ -77,6 +78,9 @@ class TransitRepository(private val database: AppDatabase) {
         val cleanProvince = province.trim()
         require(cleanName.isNotEmpty()) { "Place name is required." }
         require(registeredKm >= BigDecimal.ZERO) { "Registered Kilometer must be 0 or greater." }
+        if (expressRegisteredKm != null) {
+            require(expressRegisteredKm >= BigDecimal.ZERO) { "Express Kilometer must be 0 or greater." }
+        }
 
         val existing = placeDao.findByNameIgnoreCase(cleanName)
         if (existing != null && existing.placeId != (editingId ?: -1L)) {
@@ -91,6 +95,7 @@ class TransitRepository(private val database: AppDatabase) {
                     municipalityCity = cleanCity,
                     province = cleanProvince,
                     registeredKm = registeredKm,
+                    expressRegisteredKm = expressRegisteredKm,
                     description = description.trim(),
                     isActive = isActive,
                     createdAt = now,
@@ -106,6 +111,7 @@ class TransitRepository(private val database: AppDatabase) {
                     municipalityCity = cleanCity,
                     province = cleanProvince,
                     registeredKm = registeredKm,
+                    expressRegisteredKm = expressRegisteredKm,
                     description = description.trim(),
                     isActive = isActive,
                     updatedAt = now
@@ -490,6 +496,7 @@ class TransitRepository(private val database: AppDatabase) {
                 companyNameSnapshot = config.companyName,
                 footerSnapshot = config.ticketFooterMessage,
                 discountSummarySnapshot = discountSummary,
+                isExpress = calculation.isExpressMode,
                 tripId = targetTrip.tripId,
                 tripNameSnapshot = targetTrip.tripName,
                 issuedAt = now
