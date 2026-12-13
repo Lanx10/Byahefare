@@ -10,6 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
+        TerminalEntity::class,
         PlaceEntity::class,
         RouteEntity::class,
         RouteStopEntity::class,
@@ -20,11 +21,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TripEntity::class,
         TicketEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(RoomConverters::class)
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun terminalDao(): TerminalDao
     abstract fun placeDao(): PlaceDao
     abstract fun routeDao(): RouteDao
     abstract fun routeStopDao(): RouteStopDao
@@ -175,6 +177,67 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS terminals (
+                        terminalId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        terminalName TEXT NOT NULL,
+                        registeredKm TEXT NOT NULL,
+                        expressRegisteredKm TEXT,
+                        description TEXT NOT NULL,
+                        isActive INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_terminals_terminalName ON terminals(terminalName)")
+
+                db.execSQL("ALTER TABLE routes ADD COLUMN startTerminalId INTEGER")
+                db.execSQL("ALTER TABLE routes ADD COLUMN endTerminalId INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_routes_startTerminalId ON routes(startTerminalId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_routes_endTerminalId ON routes(endTerminalId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS route_stops_new (
+                        stopId INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        routeId INTEGER NOT NULL,
+                        placeId INTEGER,
+                        terminalId INTEGER,
+                        stopSequence INTEGER NOT NULL,
+                        routeKmPosition TEXT NOT NULL,
+                        FOREIGN KEY(routeId) REFERENCES routes(routeId) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(placeId) REFERENCES places(placeId) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(terminalId) REFERENCES terminals(terminalId) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO route_stops_new (stopId, routeId, placeId, terminalId, stopSequence, routeKmPosition)
+                    SELECT stopId, routeId, placeId, NULL, stopSequence, routeKmPosition FROM route_stops
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE route_stops")
+                db.execSQL("ALTER TABLE route_stops_new RENAME TO route_stops")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_route_stops_routeId ON route_stops(routeId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_route_stops_placeId ON route_stops(placeId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_route_stops_terminalId ON route_stops(terminalId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_route_stops_routeId_stopSequence ON route_stops(routeId, stopSequence)")
+
+                db.execSQL(
+                    "ALTER TABLE trips ADD COLUMN routeId INTEGER REFERENCES routes(routeId) ON UPDATE NO ACTION ON DELETE SET NULL"
+                )
+                db.execSQL("ALTER TABLE trips ADD COLUMN routeNameSnapshot TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trips ADD COLUMN startTerminalNameSnapshot TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE trips ADD COLUMN endTerminalNameSnapshot TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_trips_routeId ON trips(routeId)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -182,11 +245,17 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "byahefare_offline.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .build()
                     .also { INSTANCE = it }
             }
         }
     }
 }
-

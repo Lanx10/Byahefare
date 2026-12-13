@@ -107,6 +107,7 @@ class ExampleRobolectricTest {
         val json = repository.exportBackupJson().getOrThrow()
         val preview = BackupSerializer.parseAndValidate(json).getOrThrow()
         assertEquals(1, preview.ticketsCount)
+        assertTrue(preview.terminalsCount > 0)
 
         // Tamper with JSON and verify checksum fails
         val tampered = json.replace("195.00", "999.00")
@@ -118,11 +119,13 @@ class ExampleRobolectricTest {
             editingRouteId = null,
             routeCode = "TEST-1",
             routeName = "Temp Route",
+            startTerminalId = null,
+            endTerminalId = null,
             pesoPerKmRate = null,
             isActive = true,
             stops = listOf(
-                RouteStopDraft(places[0].placeId, places[0].placeName, BigDecimal("0")),
-                RouteStopDraft(places[1].placeId, places[1].placeName, BigDecimal("25"))
+                RouteStopDraft(placeId = places[0].placeId, placeName = places[0].placeName, routeKmPosition = BigDecimal("0")),
+                RouteStopDraft(placeId = places[1].placeId, placeName = places[1].placeName, routeKmPosition = BigDecimal("25"))
             )
         ).getOrThrow()
 
@@ -176,15 +179,16 @@ class ExampleRobolectricTest {
     fun `trip grouping tracks all tickets per trip, calculates total gross, and preserves trips in backup`() = runTest {
         repository.ensureInitialized()
         val cfg = repository.fareConfig.first()
+        val route = repository.allRoutes.first().first()
 
-        // Create two trips
-        val tripAId = repository.saveTrip(null, "Trip Alpha", "Morning bus").getOrThrow()
-        val tripBId = repository.saveTrip(null, "Trip Beta", "Afternoon bus").getOrThrow()
+        // Create two trips linked to route
+        val tripAId = repository.saveTrip(null, "Trip Alpha", routeId = route.route.routeId, notes = "Morning bus").getOrThrow()
+        val tripBId = repository.saveTrip(null, "Trip Beta", routeId = route.route.routeId, notes = "Afternoon bus").getOrThrow()
 
         val calc1 = FareCalculatorEngine.calculate(
             FareCalculationInput(
-                routeId = 1L,
-                routeName = "Pasay City – Lingayen",
+                routeId = route.route.routeId,
+                routeName = route.route.routeName,
                 originPlaceId = 3L,
                 originName = "Dau",
                 originSequence = 2,
@@ -206,8 +210,8 @@ class ExampleRobolectricTest {
 
         val calc2 = FareCalculatorEngine.calculate(
             FareCalculationInput(
-                routeId = 1L,
-                routeName = "Pasay City – Lingayen",
+                routeId = route.route.routeId,
+                routeName = route.route.routeName,
                 originPlaceId = 3L,
                 originName = "Dau",
                 originSequence = 2,
@@ -239,6 +243,9 @@ class ExampleRobolectricTest {
         val tripA = tripsWithTickets.first { it.trip.tripId == tripAId }
         val tripB = tripsWithTickets.first { it.trip.tripId == tripBId }
 
+        assertEquals(route.route.routeId, tripA.trip.routeId)
+        assertEquals(route.route.originName, tripA.trip.startTerminalNameSnapshot)
+        assertEquals(route.route.destinationName, tripA.trip.endTerminalNameSnapshot)
         assertEquals(2, tripA.ticketCount)
         assertEquals(3, tripA.totalPassengers)
         assertEquals(t1.totalAmount.add(t2.totalAmount), tripA.totalGross)
@@ -263,6 +270,7 @@ class ExampleRobolectricTest {
         val restoredAlpha = restoredTrips.first { it.trip.tripName == "Trip Alpha" }
         assertEquals(2, restoredAlpha.ticketCount)
         assertEquals(t1.totalAmount.add(t2.totalAmount), restoredAlpha.totalGross)
+        assertEquals(route.route.routeId, restoredAlpha.trip.routeId)
     }
 
     @Test
@@ -336,14 +344,120 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `terminals order route stops lowest to highest or highest to lowest and calculate bidirectional fares`() = runTest {
+        repository.ensureInitialized()
+        val cfg = repository.fareConfig.first()
+
+        repository.saveTerminal(
+            editingId = null,
+            terminalName = "South Hub Zero",
+            registeredKm = BigDecimal("00"),
+            description = "Low KM terminal",
+            isActive = true
+        ).getOrThrow()
+        repository.saveTerminal(
+            editingId = null,
+            terminalName = "North Peak Hub",
+            registeredKm = BigDecimal("300"),
+            description = "High KM terminal",
+            isActive = true
+        ).getOrThrow()
+
+        val terminals = repository.allTerminals.first()
+        val lowTerm = terminals.first { it.terminalName == "South Hub Zero" }
+        val highTerm = terminals.first { it.terminalName == "North Peak Hub" }
+
+        val dau = repository.allPlaces.first().first { it.placeName == "Dau" }
+        val tarlac = repository.allPlaces.first().first { it.placeName == "Tarlac City" }
+
+        // Ascending route (0 -> 300): passing places in reverse order should auto-sort Lowest -> Highest
+        val ascRouteId = repository.saveRoute(
+            editingRouteId = null,
+            routeCode = "ASC-01",
+            routeName = "South to North",
+            startTerminalId = lowTerm.terminalId,
+            endTerminalId = highTerm.terminalId,
+            pesoPerKmRate = null,
+            isActive = true,
+            stops = listOf(
+                RouteStopDraft(placeId = tarlac.placeId, placeName = tarlac.placeName, routeKmPosition = tarlac.registeredKm),
+                RouteStopDraft(placeId = dau.placeId, placeName = dau.placeName, routeKmPosition = dau.registeredKm)
+            )
+        ).getOrThrow()
+
+        // Descending route (300 -> 0): passing places in ascending order should auto-sort Highest -> Lowest
+        val descRouteId = repository.saveRoute(
+            editingRouteId = null,
+            routeCode = "DESC-01",
+            routeName = "North to South",
+            startTerminalId = highTerm.terminalId,
+            endTerminalId = lowTerm.terminalId,
+            pesoPerKmRate = null,
+            isActive = true,
+            stops = listOf(
+                RouteStopDraft(placeId = dau.placeId, placeName = dau.placeName, routeKmPosition = dau.registeredKm),
+                RouteStopDraft(placeId = tarlac.placeId, placeName = tarlac.placeName, routeKmPosition = tarlac.registeredKm)
+            )
+        ).getOrThrow()
+
+        val allRoutes = repository.allRoutes.first()
+        val ascRoute = allRoutes.first { it.route.routeId == ascRouteId }
+        val descRoute = allRoutes.first { it.route.routeId == descRouteId }
+
+        assertEquals(
+            listOf("South Hub Zero", "Dau", "Tarlac City", "North Peak Hub"),
+            ascRoute.orderedStops.map { it.stopName }
+        )
+        assertTrue(!ascRoute.isDescendingOrder)
+
+        assertEquals(
+            listOf("North Peak Hub", "Tarlac City", "Dau", "South Hub Zero"),
+            descRoute.orderedStops.map { it.stopName }
+        )
+        assertTrue(descRoute.isDescendingOrder)
+
+        // Protecting in-use terminal from deletion
+        assertTrue(repository.deleteTerminal(lowTerm.terminalId).isFailure)
+
+        // Fare calculation on descending route (Tarlac 145 KM -> Dau 90 KM, sequence 2 -> 3)
+        val tarlacStop = descRoute.orderedStops[1]
+        val dauStop = descRoute.orderedStops[2]
+        val descCalc = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = descRouteId,
+                routeName = descRoute.route.routeName,
+                originPlaceId = tarlacStop.effectivePlaceOrTerminalRefId,
+                originName = tarlacStop.stopName,
+                originSequence = tarlacStop.stop.stopSequence,
+                originKm = tarlacStop.stop.routeKmPosition,
+                destinationPlaceId = dauStop.effectivePlaceOrTerminalRefId,
+                destinationName = dauStop.stopName,
+                destinationSequence = dauStop.stop.stopSequence,
+                destinationKm = dauStop.stop.routeKmPosition,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
+                roundingMethod = cfg.roundingMethod,
+                passengerCategoryName = "Regular",
+                isDiscountApplied = false,
+                discountPerKm = cfg.discountPerKm,
+                passengerCount = 1
+            )
+        ) as FareCalculationResult.Valid
+
+        assertEquals(BigDecimal("40.00"), descCalc.distanceKm)
+        // 40 * 2.78 = 111.20 -> rounds .20 down to 111.00
+        assertEquals(BigDecimal("111.00"), descCalc.totalAmount)
+    }
+
+    @Test
     fun `github version comparison detects newer releases accurately`() {
-        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.7.0", "v1.7.1"))
-        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.7.5", "v1.8.0"))
-        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.7.5", "v1.7.5"))
-        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.7.5", "v1.7.4"))
-        assertEquals("1.7.0", BuildConfig.VERSION_NAME)
-        assertEquals(8, BuildConfig.VERSION_CODE)
+        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.8.0", "v1.8.1"))
+        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.8.0", "v2.0.0"))
+        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.8.0", "v1.8.0"))
+        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.8.0", "v1.7.9"))
+        assertEquals("1.8.0", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
     }
 }
-
-

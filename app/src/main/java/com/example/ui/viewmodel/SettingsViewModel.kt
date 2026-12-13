@@ -188,15 +188,19 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
         viewModelScope.launch {
             val stops = routeWithStops.orderedStops.map {
                 com.example.data.repository.RouteStopDraft(
-                    placeId = it.place.placeId,
-                    placeName = it.place.placeName,
-                    routeKmPosition = it.stop.routeKmPosition
+                    placeId = it.place?.placeId,
+                    terminalId = it.terminal?.terminalId,
+                    placeName = it.stopName,
+                    routeKmPosition = it.stop.routeKmPosition,
+                    isTerminal = it.isTerminal
                 )
             }
             repository.saveRoute(
                 editingRouteId = routeWithStops.route.routeId,
                 routeCode = routeWithStops.route.routeCode,
                 routeName = routeWithStops.route.routeName,
+                startTerminalId = routeWithStops.route.startTerminalId,
+                endTerminalId = routeWithStops.route.endTerminalId,
                 pesoPerKmRate = parsed,
                 isActive = routeWithStops.route.isActive,
                 stops = stops

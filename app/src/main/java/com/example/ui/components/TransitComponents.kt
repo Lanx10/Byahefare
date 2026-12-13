@@ -28,10 +28,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.RouteStopWithPlace
+import com.example.data.local.RouteWithStops
 import com.example.data.local.TicketEntity
 import com.example.domain.MoneyFormatter
 import com.example.ui.theme.MonoCodeSmall
@@ -304,19 +310,21 @@ fun RouteStopTimeline(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${stopWithPlace.stop.stopSequence}. ${stopWithPlace.place.placeName}",
+                            text = "${stopWithPlace.stop.stopSequence}. ${stopWithPlace.stopName}",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = if (isFirst || isLast || isSelectedOrigin || isSelectedDest) FontWeight.SemiBold else FontWeight.Normal,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        val locationLabel = listOf(stopWithPlace.place.municipalityCity, stopWithPlace.place.province)
-                            .filter { it.isNotBlank() }
-                            .joinToString(", ")
-                        if (locationLabel.isNotBlank()) {
+                        val subtitleLabel = stopWithPlace.stopSubtitle
+                        if (subtitleLabel.isNotBlank()) {
                             Text(
-                                text = locationLabel,
+                                text = subtitleLabel,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (stopWithPlace.isTerminal) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
                     }
@@ -735,17 +743,29 @@ fun ConfirmActionDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TripEditorDialog(
     title: String,
+    routes: List<RouteWithStops>,
+    initialRouteId: Long? = null,
     initialName: String,
     initialNotes: String = "",
     confirmLabel: String,
     onDismiss: () -> Unit,
-    onSave: (name: String, notes: String) -> Unit
+    onSave: (routeId: Long?, name: String, notes: String) -> Unit
 ) {
+    var selectedRouteId by remember(initialRouteId, routes) {
+        mutableStateOf(
+            initialRouteId?.takeIf { id -> routes.any { it.route.routeId == id } }
+                ?: routes.firstOrNull()?.route?.routeId
+        )
+    }
+    var routeMenuExpanded by remember { mutableStateOf(false) }
     var tripName by remember(initialName) { mutableStateOf(initialName) }
     var notes by remember(initialNotes) { mutableStateOf(initialNotes) }
+
+    val selectedRoute = routes.firstOrNull { it.route.routeId == selectedRouteId }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -755,6 +775,53 @@ fun TripEditorDialog(
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (routes.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = routeMenuExpanded,
+                        onExpandedChange = { routeMenuExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedRoute?.let {
+                                "${it.route.routeName} (${it.route.originName} → ${it.route.destinationName})"
+                            } ?: "Select Route",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Route (Start → End Terminal) *") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = routeMenuExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .testTag("trip_route_dropdown")
+                        )
+                        ExposedDropdownMenu(
+                            expanded = routeMenuExpanded,
+                            onDismissRequest = { routeMenuExpanded = false },
+                            modifier = Modifier.background(Color.White)
+                        ) {
+                            routes.forEach { routeWithStops ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                text = routeWithStops.route.routeName,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "${routeWithStops.route.originName} → ${routeWithStops.route.destinationName} (${MoneyFormatter.formatKm(routeWithStops.route.totalDistanceKm)})",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        selectedRouteId = routeWithStops.route.routeId
+                                        routeMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = tripName,
                     onValueChange = { tripName = it },
@@ -778,8 +845,8 @@ fun TripEditorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(tripName, notes) },
-                enabled = tripName.isNotBlank(),
+                onClick = { onSave(selectedRouteId, tripName, notes) },
+                enabled = tripName.isNotBlank() && (routes.isEmpty() || selectedRouteId != null),
                 modifier = Modifier.testTag("save_trip_button")
             ) {
                 Text(confirmLabel)

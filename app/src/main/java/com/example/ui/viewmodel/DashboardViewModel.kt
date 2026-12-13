@@ -7,6 +7,7 @@ import com.example.data.local.FareConfigEntity
 import com.example.data.local.PlaceEntity
 import com.example.data.local.RouteGroupWithRoutes
 import com.example.data.local.RouteWithStops
+import com.example.data.local.TerminalEntity
 import com.example.data.local.TicketEntity
 import com.example.data.repository.TransitRepository
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,6 +19,8 @@ import java.math.BigDecimal
 
 data class DashboardUiState(
     val isLoading: Boolean = true,
+    val totalTerminals: Int = 0,
+    val activeTerminals: Int = 0,
     val totalPlaces: Int = 0,
     val activePlaces: Int = 0,
     val totalRoutes: Int = 0,
@@ -45,27 +48,29 @@ class DashboardViewModel(private val repository: TransitRepository) : ViewModel(
         }
     }
 
-    val uiState: StateFlow<DashboardUiState> = combine(
+    private data class NetworkBundle(
+        val terminals: List<TerminalEntity>,
+        val places: List<PlaceEntity>,
+        val routes: List<RouteWithStops>,
+        val groups: List<RouteGroupWithRoutes>
+    )
+
+    private val networkFlow = combine(
+        repository.allTerminals,
         repository.allPlaces,
         repository.allRoutes,
-        repository.allRouteGroups,
+        repository.allRouteGroups
+    ) { terminals, places, routes, groups ->
+        NetworkBundle(terminals, places, routes, groups)
+    }
+
+    val uiState: StateFlow<DashboardUiState> = combine(
+        networkFlow,
         repository.fareConfig,
         repository.allTickets,
         repository.allTripsWithTickets
-    ) { flows ->
-        @Suppress("UNCHECKED_CAST")
-        val places = flows[0] as List<PlaceEntity>
-        @Suppress("UNCHECKED_CAST")
-        val routes = flows[1] as List<RouteWithStops>
-        @Suppress("UNCHECKED_CAST")
-        val groups = flows[2] as List<RouteGroupWithRoutes>
-        val config = flows[3] as FareConfigEntity
-        @Suppress("UNCHECKED_CAST")
-        val tickets = flows[4] as List<TicketEntity>
-        @Suppress("UNCHECKED_CAST")
-        val trips = flows[5] as List<com.example.data.local.TripWithTickets>
-
-        val customRateEntries = routes
+    ) { net, config, tickets, trips ->
+        val customRateEntries = net.routes
             .filter { it.route.pesoPerKmRate != null }
             .map { it.route.routeName to it.route.pesoPerKmRate!! }
 
@@ -80,22 +85,24 @@ class DashboardViewModel(private val repository: TransitRepository) : ViewModel(
 
         DashboardUiState(
             isLoading = false,
-            totalPlaces = places.size,
-            activePlaces = places.count { it.isActive },
-            totalRoutes = routes.size,
-            activeRoutes = routes.count { it.route.isActive },
-            totalGroups = groups.size,
+            totalTerminals = net.terminals.size,
+            activeTerminals = net.terminals.count { it.isActive },
+            totalPlaces = net.places.size,
+            activePlaces = net.places.count { it.isActive },
+            totalRoutes = net.routes.size,
+            activeRoutes = net.routes.count { it.route.isActive },
+            totalGroups = net.groups.size,
             totalTrips = trips.size,
             totalTicketsIssued = tickets.size,
             totalRevenue = revenue,
             defaultRatePerKm = config.defaultPesoPerKm,
-            discountedRatePerKm = config.defaultPesoPerKm.subtract(config.discountPerKm).max(BigDecimal.ZERO),
+            discountedRatePerKm = discountedDefault,
             minimumFare = config.minimumFare,
             minimumKm = config.minimumKm,
             currencySymbol = config.currencySymbol,
             configuredRatesSummary = rateSummary,
-            recentPlaces = places.sortedByDescending { it.createdAt }.take(5),
-            recentRoutes = routes.sortedByDescending { it.route.updatedAt }.take(5),
+            recentPlaces = net.places.sortedByDescending { it.createdAt }.take(5),
+            recentRoutes = net.routes.sortedByDescending { it.route.updatedAt }.take(5),
             recentTickets = tickets.take(5)
         )
     }.stateIn(
@@ -110,6 +117,7 @@ class TransitViewModelFactory(private val repository: TransitRepository) : ViewM
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return when {
             modelClass.isAssignableFrom(DashboardViewModel::class.java) -> DashboardViewModel(repository) as T
+            modelClass.isAssignableFrom(TerminalsViewModel::class.java) -> TerminalsViewModel(repository) as T
             modelClass.isAssignableFrom(PlacesViewModel::class.java) -> PlacesViewModel(repository) as T
             modelClass.isAssignableFrom(RoutesViewModel::class.java) -> RoutesViewModel(repository) as T
             modelClass.isAssignableFrom(CalculatorViewModel::class.java) -> CalculatorViewModel(repository) as T

@@ -9,6 +9,39 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface TerminalDao {
+    @Query("SELECT * FROM terminals ORDER BY terminalName ASC")
+    fun observeAllTerminals(): Flow<List<TerminalEntity>>
+
+    @Query("SELECT * FROM terminals WHERE isActive = 1 ORDER BY terminalName ASC")
+    fun observeActiveTerminals(): Flow<List<TerminalEntity>>
+
+    @Query("SELECT * FROM terminals ORDER BY terminalId ASC")
+    suspend fun getAllTerminalsSync(): List<TerminalEntity>
+
+    @Query("SELECT * FROM terminals WHERE terminalId = :id LIMIT 1")
+    suspend fun getTerminalById(id: Long): TerminalEntity?
+
+    @Query("SELECT * FROM terminals WHERE LOWER(TRIM(terminalName)) = LOWER(TRIM(:name)) LIMIT 1")
+    suspend fun findByNameIgnoreCase(name: String): TerminalEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTerminal(terminal: TerminalEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(terminals: List<TerminalEntity>)
+
+    @Update
+    suspend fun updateTerminal(terminal: TerminalEntity)
+
+    @Query("DELETE FROM terminals WHERE terminalId = :terminalId")
+    suspend fun deleteTerminalById(terminalId: Long)
+
+    @Query("DELETE FROM terminals")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface PlaceDao {
     @Query("SELECT * FROM places ORDER BY placeName ASC")
     fun observeAllPlaces(): Flow<List<PlaceEntity>>
@@ -71,6 +104,9 @@ interface RouteDao {
     @Query("SELECT * FROM routes WHERE LOWER(TRIM(routeName)) = LOWER(TRIM(:name)) LIMIT 1")
     suspend fun findByNameIgnoreCase(name: String): RouteEntity?
 
+    @Query("SELECT routeName FROM routes WHERE startTerminalId = :terminalId OR endTerminalId = :terminalId")
+    suspend fun getRouteNamesUsingTerminal(terminalId: Long): List<String>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertRoute(route: RouteEntity): Long
 
@@ -100,6 +136,9 @@ interface RouteStopDao {
 
     @Query("SELECT r.routeName FROM routes r INNER JOIN route_stops s ON r.routeId = s.routeId WHERE s.placeId = :placeId")
     suspend fun getRouteNamesUsingPlace(placeId: Long): List<String>
+
+    @Query("SELECT r.routeName FROM routes r INNER JOIN route_stops s ON r.routeId = s.routeId WHERE s.terminalId = :terminalId")
+    suspend fun getRouteNamesUsingTerminal(terminalId: Long): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertStops(stops: List<RouteStopEntity>)
@@ -262,4 +301,3 @@ interface TicketDao {
     @Query("DELETE FROM tickets")
     suspend fun deleteAll()
 }
-

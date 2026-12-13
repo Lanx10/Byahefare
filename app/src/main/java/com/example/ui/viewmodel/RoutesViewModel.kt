@@ -6,6 +6,7 @@ import com.example.data.local.FareConfigEntity
 import com.example.data.local.PlaceEntity
 import com.example.data.local.RouteGroupWithRoutes
 import com.example.data.local.RouteWithStops
+import com.example.data.local.TerminalEntity
 import com.example.data.repository.RouteStopDraft
 import com.example.data.repository.TransitRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import java.math.BigDecimal
 data class RoutesUiState(
     val routes: List<RouteWithStops> = emptyList(),
     val allRoutesUnfiltered: List<RouteWithStops> = emptyList(),
+    val terminals: List<TerminalEntity> = emptyList(),
     val places: List<PlaceEntity> = emptyList(),
     val groups: List<RouteGroupWithRoutes> = emptyList(),
     val filteredGroups: List<RouteGroupWithRoutes> = emptyList(),
@@ -48,13 +50,21 @@ class RoutesViewModel(private val repository: TransitRepository) : ViewModel() {
         FilterBundle(rQuery, gFilterId, gQuery, msg, err)
     }
 
-    val uiState: StateFlow<RoutesUiState> = combine(
+    private val networkDataFlow = combine(
         repository.allRoutes,
-        repository.allPlaces,
+        repository.allTerminals,
+        repository.allPlaces
+    ) { allRoutes, terminals, places ->
+        Triple(allRoutes, terminals, places)
+    }
+
+    val uiState: StateFlow<RoutesUiState> = combine(
+        networkDataFlow,
         repository.allRouteGroups,
         repository.fareConfig,
         filterFlow
-    ) { allRoutes, places, groups, config, filters ->
+    ) { networkTriple, groups, config, filters ->
+        val (allRoutes, terminals, places) = networkTriple
         val rq = filters.routeQuery.trim().lowercase()
         val filteredRoutes = allRoutes.filter { routeWithStops ->
             val matchesGroup = filters.groupFilterId == null ||
@@ -64,7 +74,7 @@ class RoutesViewModel(private val repository: TransitRepository) : ViewModel() {
                 routeWithStops.route.routeCode.lowercase().contains(rq) ||
                 routeWithStops.route.originName.lowercase().contains(rq) ||
                 routeWithStops.route.destinationName.lowercase().contains(rq) ||
-                routeWithStops.stops.any { it.place.placeName.lowercase().contains(rq) }
+                routeWithStops.stops.any { it.stopName.lowercase().contains(rq) }
             matchesGroup && matchesQuery
         }
 
@@ -79,6 +89,7 @@ class RoutesViewModel(private val repository: TransitRepository) : ViewModel() {
         RoutesUiState(
             routes = filteredRoutes,
             allRoutesUnfiltered = allRoutes,
+            terminals = terminals,
             places = places,
             groups = groups,
             filteredGroups = filteredGroups,
@@ -111,6 +122,8 @@ class RoutesViewModel(private val repository: TransitRepository) : ViewModel() {
         editingRouteId: Long?,
         routeCode: String,
         routeName: String,
+        startTerminalId: Long?,
+        endTerminalId: Long?,
         useCustomRate: Boolean,
         customRateText: String,
         isActive: Boolean,
@@ -133,6 +146,8 @@ class RoutesViewModel(private val repository: TransitRepository) : ViewModel() {
                 editingRouteId = editingRouteId,
                 routeCode = routeCode,
                 routeName = routeName,
+                startTerminalId = startTerminalId,
+                endTerminalId = endTerminalId,
                 pesoPerKmRate = rate,
                 isActive = isActive,
                 stops = stops

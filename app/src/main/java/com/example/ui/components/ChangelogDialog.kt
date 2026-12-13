@@ -48,6 +48,15 @@ data class LocalChangelogVersion(
 
 val BUILTIN_APP_CHANGELOG: List<LocalChangelogVersion> = listOf(
     LocalChangelogVersion(
+        version = "v1.8.0",
+        title = "Terminals, Directional Routes & Route-First Trips",
+        highlights = listOf(
+            "Added Terminals screen with Registered KM and optional Express KM.",
+            "Routes select Starting Terminal → Ending Terminal and automatically sort places Lowest → Highest KM or Highest → Lowest KM.",
+            "Trip creation now selects a Route first and loads its stops in the Calculator."
+        )
+    ),
+    LocalChangelogVersion(
         version = "v1.7.0",
         title = "Versioned Releases, Changelog & Install Check",
         highlights = listOf(

@@ -11,17 +11,17 @@ object FareCalculatorEngine {
         if (input.passengerCount <= 0) {
             return FareCalculationResult.Invalid("Passenger count must be at least 1.")
         }
-        if (input.originPlaceId == input.destinationPlaceId || input.originSequence == input.destinationSequence) {
+        if (input.originSequence == input.destinationSequence) {
             return FareCalculationResult.Invalid("Origin and destination cannot be the same stop.")
         }
         if (input.destinationSequence <= input.originSequence) {
             return FareCalculationResult.Invalid("Destination must come after Origin in the route sequence.")
         }
 
-        val distanceKm = input.destinationKm.subtract(input.originKm)
+        val distanceKm = input.destinationKm.subtract(input.originKm).abs()
         if (distanceKm <= BigDecimal.ZERO) {
             return FareCalculationResult.Invalid(
-                "Invalid kilometer positions: destination KM (${input.destinationKm}) must be greater than origin KM (${input.originKm})."
+                "Invalid kilometer positions: origin KM (${input.originKm}) and destination KM (${input.destinationKm}) cannot be identical."
             )
         }
         if (input.effectiveRatePerKm <= BigDecimal.ZERO) {

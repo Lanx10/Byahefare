@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,14 +28,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DepartureBoard
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.local.PlaceEntity
 import com.example.data.local.RouteWithStops
+import com.example.data.local.TerminalEntity
 import com.example.data.repository.RouteStopDraft
 import com.example.domain.MoneyFormatter
 import com.example.ui.components.ActiveStatusPill
@@ -95,6 +97,8 @@ fun RoutesScreen(
         editingRouteId: Long?,
         routeCode: String,
         routeName: String,
+        startTerminalId: Long?,
+        endTerminalId: Long?,
         useCustomRate: Boolean,
         customRateText: String,
         isActive: Boolean,
@@ -141,11 +145,11 @@ fun RoutesScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Routes & Stop Sequences",
+                            text = "Routes & Terminal Corridors",
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = "${uiState.allRoutesUnfiltered.size} routes configured • KM positions are relative per route",
+                            text = "${uiState.allRoutesUnfiltered.size} routes configured • Ordered automatically by Start & End Terminal KM",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -153,7 +157,7 @@ fun RoutesScreen(
                         TransitSearchBar(
                             query = uiState.routeSearchQuery,
                             onQueryChange = onSearchChange,
-                            placeholder = "Search route name, code, or stop...",
+                            placeholder = "Search route name, code, terminal, or stop...",
                             testTag = "route_search_input"
                         )
 
@@ -186,7 +190,7 @@ fun RoutesScreen(
                         EmptyStateCard(
                             icon = Icons.Rounded.Route,
                             title = "No routes found",
-                            message = "Build a route by selecting registered places and assigning route-specific kilometer markers.",
+                            message = "Build a route by choosing a Starting Terminal, an Ending Terminal, and intermediate stops.",
                             actionLabel = "Create Route",
                             onAction = {
                                 editingRoute = null
@@ -215,15 +219,18 @@ fun RoutesScreen(
     if (showEditor) {
         RouteEditorDialog(
             existing = editingRoute,
+            availableTerminals = uiState.terminals,
             availablePlaces = uiState.places,
             defaultRate = uiState.fareConfig.defaultPesoPerKm,
             currencySymbol = uiState.fareConfig.currencySymbol,
             onDismiss = { showEditor = false },
-            onSave = { code, name, useCustomRate, customRateText, active, stops ->
+            onSave = { code, name, startTerminalId, endTerminalId, useCustomRate, customRateText, active, stops ->
                 onSaveRoute(
                     editingRoute?.route?.routeId,
                     code,
                     name,
+                    startTerminalId,
+                    endTerminalId,
                     useCustomRate,
                     customRateText,
                     active,
@@ -238,7 +245,7 @@ fun RoutesScreen(
     deleteCandidate?.let { candidate ->
         ConfirmActionDialog(
             title = "Delete Route?",
-            body = "Delete \"${candidate.route.routeName}\"? Historical tickets issued on this route will remain preserved in Ticket History.",
+            body = "Delete \"${candidate.route.routeName}\"? Historical tickets issued on this route will remain preserved in Trip History.",
             confirmLabel = "Delete",
             onConfirm = {
                 onDeleteRoute(candidate.route.routeId, candidate.route.routeName)
@@ -263,13 +270,14 @@ private fun RouteCard(
     val stops = routeWithStops.orderedStops
     val effectiveRate = route.pesoPerKmRate ?: defaultRate
     val isCustomRate = route.pesoPerKmRate != null
+    val directionLabel = if (routeWithStops.isDescendingOrder) "High → Low KM" else "Low → High KM"
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("route_card_${route.routeId}"),
         shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
@@ -298,6 +306,12 @@ private fun RouteCard(
                             }
                             ActiveStatusPill(
                                 isActive = route.isActive,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            StatusPill(
+                                label = directionLabel,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.align(Alignment.CenterVertically)
                             )
                         }
@@ -364,6 +378,12 @@ private fun RouteCard(
                                 }
                                 ActiveStatusPill(
                                     isActive = route.isActive,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                )
+                                StatusPill(
+                                    label = directionLabel,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                             }
@@ -482,6 +502,7 @@ private data class EditableStopItem(
 @Composable
 private fun RouteEditorDialog(
     existing: RouteWithStops?,
+    availableTerminals: List<TerminalEntity>,
     availablePlaces: List<PlaceEntity>,
     defaultRate: BigDecimal,
     currencySymbol: String,
@@ -489,6 +510,8 @@ private fun RouteEditorDialog(
     onSave: (
         routeCode: String,
         routeName: String,
+        startTerminalId: Long?,
+        endTerminalId: Long?,
         useCustomRate: Boolean,
         customRateText: String,
         isActive: Boolean,
@@ -497,6 +520,7 @@ private fun RouteEditorDialog(
 ) {
     var routeCode by remember(existing) { mutableStateOf(existing?.route?.routeCode ?: "") }
     var routeName by remember(existing) { mutableStateOf(existing?.route?.routeName ?: "") }
+    var lastAutoRouteName by remember(existing) { mutableStateOf("") }
     var useCustomRate by remember(existing) { mutableStateOf(existing?.route?.pesoPerKmRate != null) }
     var customRateText by remember(existing) {
         mutableStateOf(
@@ -506,32 +530,84 @@ private fun RouteEditorDialog(
     }
     var isActive by remember(existing) { mutableStateOf(existing?.route?.isActive ?: true) }
 
-    val stopsList = remember(existing) {
+    val activeTerminals = remember(availableTerminals, existing) {
+        availableTerminals.filter {
+            it.isActive || it.terminalId == existing?.route?.startTerminalId || it.terminalId == existing?.route?.endTerminalId
+        }
+    }
+
+    var startTerminalId by remember(existing) {
+        mutableStateOf(existing?.route?.startTerminalId)
+    }
+    var endTerminalId by remember(existing) {
+        mutableStateOf(existing?.route?.endTerminalId)
+    }
+
+    val startTerminal = activeTerminals.firstOrNull { it.terminalId == startTerminalId }
+    val endTerminal = activeTerminals.firstOrNull { it.terminalId == endTerminalId }
+
+    val intermediateStops = remember(existing) {
         mutableStateListOf<EditableStopItem>().apply {
-            existing?.orderedStops?.forEach { swp ->
-                add(
-                    EditableStopItem(
-                        placeId = swp.place.placeId,
-                        placeName = swp.place.placeName,
-                        kmText = swp.stop.routeKmPosition.stripTrailingZeros().toPlainString()
+            existing?.orderedStops
+                ?.filter { !it.isTerminal && it.place != null }
+                ?.forEach { swp ->
+                    val place = swp.place!!
+                    add(
+                        EditableStopItem(
+                            placeId = place.placeId,
+                            placeName = place.placeName,
+                            kmText = swp.stop.routeKmPosition.stripTrailingZeros().toPlainString()
+                        )
                     )
-                )
+                }
+        }
+    }
+
+    var startTerminalExpanded by remember { mutableStateOf(false) }
+    var endTerminalExpanded by remember { mutableStateOf(false) }
+    var placeDropdownExpanded by remember { mutableStateOf(false) }
+    var localError by remember { mutableStateOf<String?>(null) }
+
+    val isDescending = startTerminal != null && endTerminal != null &&
+        startTerminal.registeredKm > endTerminal.registeredKm
+
+    fun sortIntermediateStopsByDirection() {
+        val sorted = if (isDescending) {
+            intermediateStops.sortedByDescending { it.kmText.toBigDecimalOrNull() ?: BigDecimal.ZERO }
+        } else {
+            intermediateStops.sortedBy { it.kmText.toBigDecimalOrNull() ?: BigDecimal.ZERO }
+        }
+        intermediateStops.clear()
+        intermediateStops.addAll(sorted)
+    }
+
+    fun maybeAutoUpdateRouteName(sTerm: TerminalEntity?, eTerm: TerminalEntity?) {
+        if (sTerm != null && eTerm != null) {
+            val generated = "${sTerm.terminalName} – ${eTerm.terminalName}"
+            if (routeName.isBlank() || routeName == lastAutoRouteName) {
+                routeName = generated
+                lastAutoRouteName = generated
             }
         }
     }
 
-    var placeDropdownExpanded by remember { mutableStateOf(false) }
-    var localError by remember { mutableStateOf<String?>(null) }
+    val unusedPlaces = availablePlaces.filter { p ->
+        (p.isActive || intermediateStops.any { it.placeId == p.placeId }) &&
+            intermediateStops.none { it.placeId == p.placeId }
+    }
 
-    val unusedPlaces = availablePlaces.filter { p -> stopsList.none { it.placeId == p.placeId } }
-
-    // Live computed route distance preview
-    val firstKm = stopsList.firstOrNull()?.kmText?.toBigDecimalOrNull()
-    val lastKm = stopsList.lastOrNull()?.kmText?.toBigDecimalOrNull()
-    val previewDistance = if (stopsList.size >= 2 && firstKm != null && lastKm != null && lastKm > firstKm) {
-        MoneyFormatter.formatKm(lastKm.subtract(firstKm))
+    val previewDistance = if (startTerminal != null && endTerminal != null) {
+        MoneyFormatter.formatKm(endTerminal.registeredKm.subtract(startTerminal.registeredKm).abs())
     } else {
         "—"
+    }
+
+    val previewOrderedIntermediate = remember(intermediateStops.toList(), isDescending) {
+        if (isDescending) {
+            intermediateStops.sortedByDescending { it.kmText.toBigDecimalOrNull() ?: BigDecimal.ZERO }
+        } else {
+            intermediateStops.sortedBy { it.kmText.toBigDecimalOrNull() ?: BigDecimal.ZERO }
+        }
     }
 
     AlertDialog(
@@ -547,6 +623,150 @@ private fun RouteEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Starting Terminal Picker
+                ExposedDropdownMenuBox(
+                    expanded = startTerminalExpanded,
+                    onExpandedChange = { startTerminalExpanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = startTerminal?.let {
+                            "${it.terminalName} (${MoneyFormatter.formatKm(it.registeredKm)})"
+                        } ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Starting Terminal *") },
+                        placeholder = { Text("Select Starting Terminal") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.DepartureBoard, contentDescription = null)
+                        },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = startTerminalExpanded) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .testTag("route_start_terminal_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = startTerminalExpanded,
+                        onDismissRequest = { startTerminalExpanded = false },
+                        modifier = Modifier.background(Color.White)
+                    ) {
+                        if (activeTerminals.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("No registered terminals yet") },
+                                enabled = false,
+                                onClick = {}
+                            )
+                        } else {
+                            activeTerminals.forEach { term ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("${term.terminalName} (${MoneyFormatter.formatKm(term.registeredKm)})")
+                                    },
+                                    onClick = {
+                                        startTerminalId = term.terminalId
+                                        if (endTerminalId == term.terminalId) {
+                                            endTerminalId = null
+                                        }
+                                        val newEnd = activeTerminals.firstOrNull { it.terminalId == endTerminalId }
+                                        maybeAutoUpdateRouteName(term, newEnd)
+                                        startTerminalExpanded = false
+                                        localError = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Ending Terminal Picker
+                ExposedDropdownMenuBox(
+                    expanded = endTerminalExpanded,
+                    onExpandedChange = { endTerminalExpanded = it }
+                ) {
+                    OutlinedTextField(
+                        value = endTerminal?.let {
+                            "${it.terminalName} (${MoneyFormatter.formatKm(it.registeredKm)})"
+                        } ?: "",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Ending Terminal *") },
+                        placeholder = { Text("Select Ending Terminal") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.DepartureBoard, contentDescription = null)
+                        },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = endTerminalExpanded) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .testTag("route_end_terminal_dropdown")
+                    )
+                    ExposedDropdownMenu(
+                        expanded = endTerminalExpanded,
+                        onDismissRequest = { endTerminalExpanded = false },
+                        modifier = Modifier.background(Color.White)
+                    ) {
+                        val candidateEndTerminals = activeTerminals.filter { it.terminalId != startTerminalId }
+                        if (candidateEndTerminals.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Register another terminal first") },
+                                enabled = false,
+                                onClick = {}
+                            )
+                        } else {
+                            candidateEndTerminals.forEach { term ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("${term.terminalName} (${MoneyFormatter.formatKm(term.registeredKm)})")
+                                    },
+                                    onClick = {
+                                        endTerminalId = term.terminalId
+                                        maybeAutoUpdateRouteName(startTerminal, term)
+                                        endTerminalExpanded = false
+                                        localError = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Direction Indicator Banner
+                if (startTerminal != null && endTerminal != null) {
+                    val orderText = if (startTerminal.registeredKm == endTerminal.registeredKm) {
+                        "Terminals must have different KM markers"
+                    } else if (isDescending) {
+                        "Highest → Lowest KM (${MoneyFormatter.formatKm(startTerminal.registeredKm)} → ${MoneyFormatter.formatKm(endTerminal.registeredKm)})"
+                    } else {
+                        "Lowest → Highest KM (${MoneyFormatter.formatKm(startTerminal.registeredKm)} → ${MoneyFormatter.formatKm(endTerminal.registeredKm)})"
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapVert,
+                                contentDescription = "Stop order direction",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Places auto-ordered: $orderText",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.testTag("route_direction_indicator")
+                            )
+                        }
+                    }
+                }
+
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     if (maxWidth < 340.dp) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -639,8 +859,11 @@ private fun RouteEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val totalStops = (if (startTerminal != null) 1 else 0) +
+                        intermediateStops.size +
+                        (if (endTerminal != null) 1 else 0)
                     Text(
-                        text = "Route Stops (${stopsList.size})",
+                        text = "Ordered Stops ($totalStops)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -651,7 +874,7 @@ private fun RouteEditorDialog(
                     )
                 }
 
-                // Add stop picker
+                // Add Intermediate Place picker
                 ExposedDropdownMenuBox(
                     expanded = placeDropdownExpanded,
                     onExpandedChange = { placeDropdownExpanded = it }
@@ -662,6 +885,7 @@ private fun RouteEditorDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .testTag("add_intermediate_place_button")
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -675,7 +899,8 @@ private fun RouteEditorDialog(
 
                     ExposedDropdownMenu(
                         expanded = placeDropdownExpanded,
-                        onDismissRequest = { placeDropdownExpanded = false }
+                        onDismissRequest = { placeDropdownExpanded = false },
+                        modifier = Modifier.background(Color.White)
                     ) {
                         unusedPlaces.forEach { place ->
                             DropdownMenuItem(
@@ -683,28 +908,19 @@ private fun RouteEditorDialog(
                                     Text("${place.placeName} (${MoneyFormatter.formatKm(place.registeredKm)})")
                                 },
                                 onClick = {
-                                    val suggestedKm = if (stopsList.isEmpty()) {
+                                    val kmValue = if (place.registeredKm.compareTo(BigDecimal.ZERO) == 0) {
                                         "00"
                                     } else {
-                                        val lastValid = stopsList.lastOrNull()?.kmText?.toBigDecimalOrNull()
-                                        if (lastValid != null && place.registeredKm <= lastValid) {
-                                            lastValid.add(BigDecimal("10")).stripTrailingZeros().toPlainString()
-                                        } else if (place.registeredKm.compareTo(BigDecimal.ZERO) == 0) {
-                                            "00"
-                                        } else {
-                                            place.registeredKm.stripTrailingZeros().toPlainString()
-                                        }
+                                        place.registeredKm.stripTrailingZeros().toPlainString()
                                     }
-                                    stopsList.add(
+                                    intermediateStops.add(
                                         EditableStopItem(
                                             placeId = place.placeId,
                                             placeName = place.placeName,
-                                            kmText = suggestedKm
+                                            kmText = kmValue
                                         )
                                     )
-                                    if (routeName.isBlank() && stopsList.size >= 2) {
-                                        routeName = "${stopsList.first().placeName} – ${stopsList.last().placeName}"
-                                    }
+                                    sortIntermediateStopsByDirection()
                                     placeDropdownExpanded = false
                                     localError = null
                                 }
@@ -713,10 +929,48 @@ private fun RouteEditorDialog(
                     }
                 }
 
-                stopsList.forEachIndexed { index, item ->
+                // Start Terminal Locked Preview Card
+                startTerminal?.let { start ->
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "1. ${start.terminalName}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Starting Terminal",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = MoneyFormatter.formatKm(start.registeredKm),
+                                style = MonoCodeSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                // Intermediate Places (Auto-ordered Lowest->Highest or Highest->Lowest)
+                previewOrderedIntermediate.forEachIndexed { idx, item ->
+                    val actualIndex = intermediateStops.indexOfFirst { it.placeId == item.placeId }
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = Color.White,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Column(
@@ -731,58 +985,75 @@ private fun RouteEditorDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${index + 1}. ${item.placeName}",
+                                    text = "${idx + if (startTerminal != null) 2 else 1}. ${item.placeName}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f).padding(end = 4.dp)
                                 )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = {
-                                            if (index > 0) {
-                                                val moved = stopsList.removeAt(index)
-                                                stopsList.add(index - 1, moved)
-                                            }
-                                        },
-                                        enabled = index > 0,
-                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move stop up")
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            if (index < stopsList.lastIndex) {
-                                                val moved = stopsList.removeAt(index)
-                                                stopsList.add(index + 1, moved)
-                                            }
-                                        },
-                                        enabled = index < stopsList.lastIndex,
-                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move stop down")
-                                    }
-                                    IconButton(
-                                        onClick = { stopsList.removeAt(index) },
-                                        modifier = Modifier.minimumInteractiveComponentSize()
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Close,
-                                            contentDescription = "Remove stop",
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                    }
+                                IconButton(
+                                    onClick = {
+                                        if (actualIndex >= 0) {
+                                            intermediateStops.removeAt(actualIndex)
+                                        }
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = "Remove stop",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
                                 }
                             }
                             OutlinedTextField(
                                 value = item.kmText,
                                 onValueChange = { newVal ->
-                                    stopsList[index] = item.copy(kmText = newVal)
+                                    if (actualIndex >= 0) {
+                                        intermediateStops[actualIndex] = item.copy(kmText = newVal)
+                                    }
                                     localError = null
                                 },
                                 label = { Text("Route KM") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                // End Terminal Locked Preview Card
+                endTerminal?.let { end ->
+                    val endSeq = (if (startTerminal != null) 1 else 0) + previewOrderedIntermediate.size + 1
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "$endSeq. ${end.terminalName}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Ending Terminal",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            Text(
+                                text = MoneyFormatter.formatKm(end.registeredKm),
+                                style = MonoCodeSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary
                             )
                         }
                     }
@@ -800,30 +1071,100 @@ private fun RouteEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val sTerm = startTerminal
+                    val eTerm = endTerminal
+                    if (sTerm == null || eTerm == null) {
+                        localError = "Select both a Starting Terminal and an Ending Terminal."
+                        return@Button
+                    }
+                    if (sTerm.terminalId == eTerm.terminalId) {
+                        localError = "Starting Terminal and Ending Terminal must be different."
+                        return@Button
+                    }
+                    if (sTerm.registeredKm == eTerm.registeredKm) {
+                        localError = "Starting Terminal and Ending Terminal cannot have the same KM."
+                        return@Button
+                    }
                     if (routeName.isBlank()) {
                         localError = "Route name is required."
                         return@Button
                     }
-                    if (stopsList.size < 2) {
-                        localError = "Add at least 2 stops (Origin and Destination)."
-                        return@Button
-                    }
-                    val drafts = mutableListOf<RouteStopDraft>()
-                    for (item in stopsList) {
+
+                    val parsedIntermediate = mutableListOf<RouteStopDraft>()
+                    for (item in intermediateStops) {
                         val km = item.kmText.trim().toBigDecimalOrNull()
                         if (km == null || km < BigDecimal.ZERO) {
                             localError = "Enter a valid non-negative KM for ${item.placeName}."
                             return@Button
                         }
-                        drafts.add(RouteStopDraft(item.placeId, item.placeName, km))
+                        parsedIntermediate.add(
+                            RouteStopDraft(
+                                placeId = item.placeId,
+                                terminalId = null,
+                                placeName = item.placeName,
+                                routeKmPosition = km,
+                                isTerminal = false
+                            )
+                        )
                     }
-                    for (i in 1 until drafts.size) {
-                        if (drafts[i].routeKmPosition <= drafts[i - 1].routeKmPosition) {
-                            localError = "\"${drafts[i].placeName}\" (${drafts[i].routeKmPosition} KM) must be greater than \"${drafts[i - 1].placeName}\" (${drafts[i - 1].routeKmPosition} KM)."
+
+                    val desc = sTerm.registeredKm > eTerm.registeredKm
+                    val sortedIntermediate = if (desc) {
+                        parsedIntermediate.sortedByDescending { it.routeKmPosition }
+                    } else {
+                        parsedIntermediate.sortedBy { it.routeKmPosition }
+                    }
+
+                    val allPreview = buildList {
+                        add(
+                            RouteStopDraft(
+                                placeId = null,
+                                terminalId = sTerm.terminalId,
+                                placeName = sTerm.terminalName,
+                                routeKmPosition = sTerm.registeredKm,
+                                isTerminal = true
+                            )
+                        )
+                        addAll(sortedIntermediate)
+                        add(
+                            RouteStopDraft(
+                                placeId = null,
+                                terminalId = eTerm.terminalId,
+                                placeName = eTerm.terminalName,
+                                routeKmPosition = eTerm.registeredKm,
+                                isTerminal = true
+                            )
+                        )
+                    }
+
+                    for (i in 1 until allPreview.size) {
+                        val prev = allPreview[i - 1]
+                        val curr = allPreview[i]
+                        val ok = if (desc) {
+                            curr.routeKmPosition < prev.routeKmPosition
+                        } else {
+                            curr.routeKmPosition > prev.routeKmPosition
+                        }
+                        if (!ok) {
+                            localError = if (desc) {
+                                "\"${curr.placeName}\" (${curr.routeKmPosition} KM) must be strictly lower than \"${prev.placeName}\" (${prev.routeKmPosition} KM) for Highest → Lowest KM order."
+                            } else {
+                                "\"${curr.placeName}\" (${curr.routeKmPosition} KM) must be strictly higher than \"${prev.placeName}\" (${prev.routeKmPosition} KM) for Lowest → Highest KM order."
+                            }
                             return@Button
                         }
                     }
-                    onSave(routeCode, routeName, useCustomRate, customRateText, isActive, drafts)
+
+                    onSave(
+                        routeCode,
+                        routeName,
+                        sTerm.terminalId,
+                        eTerm.terminalId,
+                        useCustomRate,
+                        customRateText,
+                        isActive,
+                        sortedIntermediate
+                    )
                 },
                 modifier = Modifier.testTag("save_route_button")
             ) {

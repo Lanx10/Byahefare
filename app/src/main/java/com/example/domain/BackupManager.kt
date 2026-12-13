@@ -7,6 +7,7 @@ import com.example.data.local.RouteEntity
 import com.example.data.local.RouteGroupAssignmentEntity
 import com.example.data.local.RouteGroupEntity
 import com.example.data.local.RouteStopEntity
+import com.example.data.local.TerminalEntity
 import com.example.data.local.TicketEntity
 import com.example.data.local.TripEntity
 import org.json.JSONArray
@@ -19,6 +20,7 @@ data class BackupPayload(
     val exportedAt: Long,
     val fareConfig: FareConfigEntity,
     val passengerCategories: List<PassengerCategoryEntity>,
+    val terminals: List<TerminalEntity> = emptyList(),
     val places: List<PlaceEntity>,
     val routes: List<RouteEntity>,
     val routeStops: List<RouteStopEntity>,
@@ -34,6 +36,7 @@ data class BackupPayload(
 
 data class BackupPreview(
     val exportedAt: Long,
+    val terminalsCount: Int = 0,
     val placesCount: Int,
     val routesCount: Int,
     val stopsCount: Int,
@@ -79,6 +82,25 @@ object BackupSerializer {
                 }
             })
 
+            put("terminals", JSONArray().apply {
+                payload.terminals.forEach { term ->
+                    put(JSONObject().apply {
+                        put("terminalId", term.terminalId)
+                        put("terminalName", term.terminalName)
+                        put("registeredKm", term.registeredKm.toPlainString())
+                        if (term.expressRegisteredKm != null) {
+                            put("expressRegisteredKm", term.expressRegisteredKm.toPlainString())
+                        } else {
+                            put("expressRegisteredKm", JSONObject.NULL)
+                        }
+                        put("description", term.description)
+                        put("isActive", term.isActive)
+                        put("createdAt", term.createdAt)
+                        put("updatedAt", term.updatedAt)
+                    })
+                }
+            })
+
             put("places", JSONArray().apply {
                 payload.places.forEach { p ->
                     put(JSONObject().apply {
@@ -106,6 +128,8 @@ object BackupSerializer {
                         put("routeId", r.routeId)
                         put("routeCode", r.routeCode)
                         put("routeName", r.routeName)
+                        put("startTerminalId", r.startTerminalId ?: JSONObject.NULL)
+                        put("endTerminalId", r.endTerminalId ?: JSONObject.NULL)
                         put("originName", r.originName)
                         put("destinationName", r.destinationName)
                         put("totalDistanceKm", r.totalDistanceKm.toPlainString())
@@ -126,7 +150,8 @@ object BackupSerializer {
                     put(JSONObject().apply {
                         put("stopId", s.stopId)
                         put("routeId", s.routeId)
-                        put("placeId", s.placeId)
+                        put("placeId", s.placeId ?: JSONObject.NULL)
+                        put("terminalId", s.terminalId ?: JSONObject.NULL)
                         put("stopSequence", s.stopSequence)
                         put("routeKmPosition", s.routeKmPosition.toPlainString())
                     })
@@ -159,6 +184,10 @@ object BackupSerializer {
                     put(JSONObject().apply {
                         put("tripId", tr.tripId)
                         put("tripName", tr.tripName)
+                        put("routeId", tr.routeId ?: JSONObject.NULL)
+                        put("routeNameSnapshot", tr.routeNameSnapshot)
+                        put("startTerminalNameSnapshot", tr.startTerminalNameSnapshot)
+                        put("endTerminalNameSnapshot", tr.endTerminalNameSnapshot)
                         put("notes", tr.notes)
                         put("isActive", tr.isActive)
                         put("createdAt", tr.createdAt)
@@ -275,6 +304,30 @@ object BackupSerializer {
             }
             require(categories.isNotEmpty()) { "Backup must include at least one passenger category." }
 
+            val terminalsArr = dataObj.optJSONArray("terminals")
+            val terminals = if (terminalsArr != null) {
+                (0 until terminalsArr.length()).map { i ->
+                    val obj = terminalsArr.getJSONObject(i)
+                    TerminalEntity(
+                        terminalId = obj.getLong("terminalId"),
+                        terminalName = obj.getString("terminalName").trim(),
+                        registeredKm = parsePositiveOrZeroDecimal(obj.getString("registeredKm"), "registeredKm"),
+                        expressRegisteredKm = if (!obj.has("expressRegisteredKm") || obj.isNull("expressRegisteredKm") || obj.optString("expressRegisteredKm").isBlank()) {
+                            null
+                        } else {
+                            parsePositiveOrZeroDecimal(obj.getString("expressRegisteredKm"), "expressRegisteredKm")
+                        },
+                        description = obj.optString("description", ""),
+                        isActive = obj.optBoolean("isActive", true),
+                        createdAt = obj.optLong("createdAt", exportedAt),
+                        updatedAt = obj.optLong("updatedAt", exportedAt)
+                    )
+                }
+            } else {
+                emptyList()
+            }
+            val terminalIds = terminals.map { it.terminalId }.toSet()
+
             val placesArr = dataObj.getJSONArray("places")
             val places = (0 until placesArr.length()).map { i ->
                 val obj = placesArr.getJSONObject(i)
@@ -307,10 +360,20 @@ object BackupSerializer {
                         require(it > BigDecimal.ZERO) { "Route rate must be > 0." }
                     }
                 }
+                val startTerminalId = if (!obj.has("startTerminalId") || obj.isNull("startTerminalId")) null else obj.getLong("startTerminalId")
+                val endTerminalId = if (!obj.has("endTerminalId") || obj.isNull("endTerminalId")) null else obj.getLong("endTerminalId")
+                if (startTerminalId != null) {
+                    require(startTerminalId in terminalIds) { "Route references missing startTerminalId $startTerminalId." }
+                }
+                if (endTerminalId != null) {
+                    require(endTerminalId in terminalIds) { "Route references missing endTerminalId $endTerminalId." }
+                }
                 RouteEntity(
                     routeId = obj.getLong("routeId"),
                     routeCode = obj.optString("routeCode", ""),
                     routeName = obj.getString("routeName").trim(),
+                    startTerminalId = startTerminalId,
+                    endTerminalId = endTerminalId,
                     originName = obj.getString("originName").trim(),
                     destinationName = obj.getString("destinationName").trim(),
                     totalDistanceKm = parsePositiveOrZeroDecimal(obj.getString("totalDistanceKm"), "totalDistanceKm"),
@@ -326,24 +389,38 @@ object BackupSerializer {
             val routeStops = (0 until stopsArr.length()).map { i ->
                 val obj = stopsArr.getJSONObject(i)
                 val rId = obj.getLong("routeId")
-                val pId = obj.getLong("placeId")
+                val pId = if (!obj.has("placeId") || obj.isNull("placeId")) null else obj.getLong("placeId")
+                val tId = if (!obj.has("terminalId") || obj.isNull("terminalId")) null else obj.getLong("terminalId")
                 require(rId in routeIds) { "Orphaned stop references missing routeId $rId." }
-                require(pId in placeIds) { "Orphaned stop references missing placeId $pId." }
+                require(pId != null || tId != null) { "Route stop in backup has neither placeId nor terminalId." }
+                if (pId != null) {
+                    require(pId in placeIds) { "Orphaned stop references missing placeId $pId." }
+                }
+                if (tId != null) {
+                    require(tId in terminalIds) { "Orphaned stop references missing terminalId $tId." }
+                }
                 RouteStopEntity(
                     stopId = obj.getLong("stopId"),
                     routeId = rId,
                     placeId = pId,
+                    terminalId = tId,
                     stopSequence = obj.getInt("stopSequence"),
                     routeKmPosition = parsePositiveOrZeroDecimal(obj.getString("routeKmPosition"), "routeKmPosition")
                 )
             }
 
-            // Validate stop KM monotonicity per route
+            // Validate stop KM monotonicity per route (either strictly ascending or strictly descending)
             routeStops.groupBy { it.routeId }.forEach { (rId, stops) ->
                 val sorted = stops.sortedBy { it.stopSequence }
                 require(sorted.size >= 2) { "Route $rId in backup has fewer than 2 stops." }
+                val firstKm = sorted.first().routeKmPosition
+                val lastKm = sorted.last().routeKmPosition
+                val isDescending = firstKm > lastKm
                 for (idx in 1 until sorted.size) {
-                    require(sorted[idx].routeKmPosition > sorted[idx - 1].routeKmPosition) {
+                    val prevKm = sorted[idx - 1].routeKmPosition
+                    val currKm = sorted[idx].routeKmPosition
+                    val validStep = if (isDescending) currKm < prevKm else currKm > prevKm
+                    require(validStep) {
                         "Route $rId has invalid kilometer sequence in backup."
                     }
                 }
@@ -376,9 +453,15 @@ object BackupSerializer {
             val trips = if (tripsArr != null) {
                 (0 until tripsArr.length()).map { i ->
                     val obj = tripsArr.getJSONObject(i)
+                    val rawTripRouteId = if (!obj.has("routeId") || obj.isNull("routeId")) null else obj.getLong("routeId")
+                    val safeTripRouteId = if (rawTripRouteId != null && rawTripRouteId in routeIds) rawTripRouteId else null
                     TripEntity(
                         tripId = obj.getLong("tripId"),
                         tripName = obj.getString("tripName").trim(),
+                        routeId = safeTripRouteId,
+                        routeNameSnapshot = obj.optString("routeNameSnapshot", ""),
+                        startTerminalNameSnapshot = obj.optString("startTerminalNameSnapshot", ""),
+                        endTerminalNameSnapshot = obj.optString("endTerminalNameSnapshot", ""),
                         notes = obj.optString("notes", ""),
                         isActive = obj.optBoolean("isActive", true),
                         createdAt = obj.optLong("createdAt", exportedAt),
@@ -434,6 +517,7 @@ object BackupSerializer {
                 exportedAt = exportedAt,
                 fareConfig = fareConfig,
                 passengerCategories = categories,
+                terminals = terminals,
                 places = places,
                 routes = routes,
                 routeStops = routeStops,
@@ -445,6 +529,7 @@ object BackupSerializer {
 
             BackupPreview(
                 exportedAt = exportedAt,
+                terminalsCount = terminals.size,
                 placesCount = places.size,
                 routesCount = routes.size,
                 stopsCount = routeStops.size,

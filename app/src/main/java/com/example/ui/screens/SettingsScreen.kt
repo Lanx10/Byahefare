@@ -793,7 +793,7 @@ fun SettingsScreen(
         val formattedDate = SimpleDateFormat("MMM dd, yyyy hh:mm a", Locale.US).format(Date(preview.exportedAt))
         ConfirmActionDialog(
             title = "Restore Offline Backup?",
-            body = "Backup verified ($formattedDate).\n\nContains: ${preview.placesCount} places, ${preview.routesCount} routes, ${preview.groupsCount} groups, ${preview.tripsCount} trips, and ${preview.ticketsCount} tickets.\n\nWARNING: Restoring will overwrite ALL current local records on this device.",
+            body = "Backup verified ($formattedDate).\n\nContains: ${preview.terminalsCount} terminals, ${preview.placesCount} places, ${preview.routesCount} routes, ${preview.groupsCount} groups, ${preview.tripsCount} trips, and ${preview.ticketsCount} tickets.\n\nWARNING: Restoring will overwrite ALL current local records on this device.",
             confirmLabel = "Overwrite & Restore",
             isDestructive = true,
             onConfirm = onConfirmRestoreBackup,

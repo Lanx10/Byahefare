@@ -84,8 +84,8 @@ fun TicketHistoryScreen(
     uiState: CalculatorUiState,
     onSearchChange: (String) -> Unit,
     onSelectTripForCalculator: (Long) -> Unit,
-    onCreateTrip: (name: String, notes: String, onSuccess: () -> Unit) -> Unit,
-    onRenameTrip: (tripId: Long, name: String, notes: String, onSuccess: () -> Unit) -> Unit,
+    onCreateTrip: (routeId: Long?, name: String, notes: String, onSuccess: () -> Unit) -> Unit,
+    onRenameTrip: (tripId: Long, routeId: Long?, name: String, notes: String, onSuccess: () -> Unit) -> Unit,
     onDeleteTrip: (Long) -> Unit,
     onDeleteTicket: (Long) -> Unit,
     onClearAllTickets: () -> Unit,
@@ -379,12 +379,14 @@ fun TicketHistoryScreen(
     if (showCreateTripDialog) {
         TripEditorDialog(
             title = "New Trip Group",
+            routes = uiState.activeRoutes,
+            initialRouteId = uiState.selectedRoute?.route?.routeId,
             initialName = "Trip ${uiState.trips.size + 1}",
             initialNotes = "",
             confirmLabel = "Create Trip",
             onDismiss = { showCreateTripDialog = false },
-            onSave = { name, notes ->
-                onCreateTrip(name, notes) {
+            onSave = { routeId, name, notes ->
+                onCreateTrip(routeId, name, notes) {
                     showCreateTripDialog = false
                 }
             }
@@ -394,12 +396,14 @@ fun TicketHistoryScreen(
     editingTrip?.let { trip ->
         TripEditorDialog(
             title = "Edit Trip",
+            routes = uiState.activeRoutes,
+            initialRouteId = trip.trip.routeId,
             initialName = trip.trip.tripName,
             initialNotes = trip.trip.notes,
             confirmLabel = "Save Changes",
             onDismiss = { editingTrip = null },
-            onSave = { name, notes ->
-                onRenameTrip(trip.trip.tripId, name, notes) {
+            onSave = { routeId, name, notes ->
+                onRenameTrip(trip.trip.tripId, routeId, name, notes) {
                     editingTrip = null
                 }
             }
@@ -475,6 +479,21 @@ private fun TripSummaryCard(
                                 modifier = Modifier.align(Alignment.CenterVertically)
                             )
                         }
+                    }
+                    if (tripWithTickets.trip.routeNameSnapshot.isNotBlank()) {
+                        val routePath = if (tripWithTickets.trip.startTerminalNameSnapshot.isNotBlank() &&
+                            tripWithTickets.trip.endTerminalNameSnapshot.isNotBlank()
+                        ) {
+                            "${tripWithTickets.trip.routeNameSnapshot} (${tripWithTickets.trip.startTerminalNameSnapshot} → ${tripWithTickets.trip.endTerminalNameSnapshot})"
+                        } else {
+                            tripWithTickets.trip.routeNameSnapshot
+                        }
+                        Text(
+                            text = routePath,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                     if (tripWithTickets.trip.notes.isNotBlank()) {
                         Text(
@@ -655,6 +674,21 @@ private fun TripDetailContent(
                         }
                     }
 
+                    if (tripWithTickets.trip.routeNameSnapshot.isNotBlank()) {
+                        val routePath = if (tripWithTickets.trip.startTerminalNameSnapshot.isNotBlank() &&
+                            tripWithTickets.trip.endTerminalNameSnapshot.isNotBlank()
+                        ) {
+                            "${tripWithTickets.trip.routeNameSnapshot} (${tripWithTickets.trip.startTerminalNameSnapshot} → ${tripWithTickets.trip.endTerminalNameSnapshot})"
+                        } else {
+                            tripWithTickets.trip.routeNameSnapshot
+                        }
+                        Text(
+                            text = "Route: $routePath",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (tripWithTickets.trip.notes.isNotBlank()) {
                         Text(
                             text = tripWithTickets.trip.notes,

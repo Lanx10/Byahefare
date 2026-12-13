@@ -76,7 +76,7 @@ import com.example.ui.viewmodel.CalculatorUiState
 fun CalculatorScreen(
     uiState: CalculatorUiState,
     onSelectTrip: (Long) -> Unit,
-    onCreateTrip: (name: String, notes: String, onSuccess: () -> Unit) -> Unit,
+    onCreateTrip: (routeId: Long?, name: String, notes: String, onSuccess: () -> Unit) -> Unit,
     onSelectRoute: (Long) -> Unit,
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
@@ -183,12 +183,14 @@ fun CalculatorScreen(
     if (showNewTripDialog) {
         TripEditorDialog(
             title = "New Trip Group",
+            routes = uiState.activeRoutes,
+            initialRouteId = uiState.selectedRoute?.route?.routeId,
             initialName = "Trip ${uiState.trips.size + 1}",
             initialNotes = "",
             confirmLabel = "Create & Select",
             onDismiss = { showNewTripDialog = false },
-            onSave = { name, notes ->
-                onCreateTrip(name, notes) {
+            onSave = { routeId, name, notes ->
+                onCreateTrip(routeId, name, notes) {
                     showNewTripDialog = false
                 }
             }
@@ -352,7 +354,8 @@ private fun SelectionPanel(
                 )
                 ExposedDropdownMenu(
                     expanded = routeMenuExpanded,
-                    onDismissRequest = { routeMenuExpanded = false }
+                    onDismissRequest = { routeMenuExpanded = false },
+                    modifier = Modifier.background(Color.White)
                 ) {
                     uiState.activeRoutes.forEach { r ->
                         val rate = r.route.pesoPerKmRate ?: uiState.config.defaultPesoPerKm
@@ -361,7 +364,7 @@ private fun SelectionPanel(
                                 Column {
                                     Text(r.route.routeName, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        "${MoneyFormatter.formatKm(r.route.totalDistanceKm)} • ${MoneyFormatter.formatCurrency(rate, symbol)}/KM",
+                                        "${r.route.originName} → ${r.route.destinationName} • ${MoneyFormatter.formatKm(r.route.totalDistanceKm)} • ${MoneyFormatter.formatCurrency(rate, symbol)}/KM",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -382,11 +385,11 @@ private fun SelectionPanel(
                 onExpandedChange = { originMenuExpanded = it }
             ) {
                 val originDisplayKm = originStop?.let {
-                    if (uiState.isExpressMode) it.place.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
+                    if (uiState.isExpressMode) it.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
                 }
                 OutlinedTextField(
                     value = if (originStop != null && originDisplayKm != null) {
-                        "${originStop.place.placeName} (${MoneyFormatter.formatKm(originDisplayKm)})"
+                        "${originStop.stopName} (${MoneyFormatter.formatKm(originDisplayKm)})"
                     } else {
                         ""
                     },
@@ -406,13 +409,14 @@ private fun SelectionPanel(
                 ) {
                     orderedStops.dropLast(1).forEach { stop ->
                         val stopKm = if (uiState.isExpressMode) {
-                            stop.place.expressRegisteredKm ?: stop.stop.routeKmPosition
+                            stop.expressRegisteredKm ?: stop.stop.routeKmPosition
                         } else {
                             stop.stop.routeKmPosition
                         }
                         DropdownMenuItem(
                             text = {
-                                Text("${stop.place.placeName} (${MoneyFormatter.formatKm(stopKm)})")
+                                val badge = if (stop.isTerminal) " [Terminal]" else ""
+                                Text("${stop.stopName}$badge (${MoneyFormatter.formatKm(stopKm)})")
                             },
                             onClick = {
                                 onSelectOrigin(stop.stop.stopId)
@@ -429,11 +433,11 @@ private fun SelectionPanel(
                 onExpandedChange = { destMenuExpanded = it }
             ) {
                 val destDisplayKm = destinationStop?.let {
-                    if (uiState.isExpressMode) it.place.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
+                    if (uiState.isExpressMode) it.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
                 }
                 OutlinedTextField(
                     value = if (destinationStop != null && destDisplayKm != null) {
-                        "${destinationStop.place.placeName} (${MoneyFormatter.formatKm(destDisplayKm)})"
+                        "${destinationStop.stopName} (${MoneyFormatter.formatKm(destDisplayKm)})"
                     } else {
                         ""
                     },
@@ -454,14 +458,15 @@ private fun SelectionPanel(
                     orderedStops.forEach { stop ->
                         val isAfterOrigin = originStop != null && stop.stop.stopSequence > originStop.stop.stopSequence
                         val stopKm = if (uiState.isExpressMode) {
-                            stop.place.expressRegisteredKm ?: stop.stop.routeKmPosition
+                            stop.expressRegisteredKm ?: stop.stop.routeKmPosition
                         } else {
                             stop.stop.routeKmPosition
                         }
                         DropdownMenuItem(
                             text = {
+                                val badge = if (stop.isTerminal) " [Terminal]" else ""
                                 val suffix = if (!isAfterOrigin) " (Before/Same)" else ""
-                                Text("${stop.place.placeName} (${MoneyFormatter.formatKm(stopKm)})$suffix")
+                                Text("${stop.stopName}$badge (${MoneyFormatter.formatKm(stopKm)})$suffix")
                             },
                             enabled = isAfterOrigin,
                             onClick = {

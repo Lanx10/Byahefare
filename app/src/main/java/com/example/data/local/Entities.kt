@@ -12,6 +12,21 @@ import com.example.domain.RoundingMethod
 import java.math.BigDecimal
 
 @Entity(
+    tableName = "terminals",
+    indices = [Index(value = ["terminalName"], unique = true)]
+)
+data class TerminalEntity(
+    @PrimaryKey(autoGenerate = true) val terminalId: Long = 0L,
+    val terminalName: String,
+    val registeredKm: BigDecimal,
+    val expressRegisteredKm: BigDecimal? = null,
+    val description: String = "",
+    val isActive: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
     tableName = "places",
     indices = [Index(value = ["placeName"], unique = true)]
 )
@@ -30,12 +45,18 @@ data class PlaceEntity(
 
 @Entity(
     tableName = "routes",
-    indices = [Index(value = ["routeName"])]
+    indices = [
+        Index(value = ["routeName"]),
+        Index(value = ["startTerminalId"]),
+        Index(value = ["endTerminalId"])
+    ]
 )
 data class RouteEntity(
     @PrimaryKey(autoGenerate = true) val routeId: Long = 0L,
     val routeCode: String,
     val routeName: String,
+    val startTerminalId: Long? = null,
+    val endTerminalId: Long? = null,
     val originName: String,
     val destinationName: String,
     val totalDistanceKm: BigDecimal,
@@ -59,18 +80,26 @@ data class RouteEntity(
             parentColumns = ["placeId"],
             childColumns = ["placeId"],
             onDelete = ForeignKey.RESTRICT
+        ),
+        ForeignKey(
+            entity = TerminalEntity::class,
+            parentColumns = ["terminalId"],
+            childColumns = ["terminalId"],
+            onDelete = ForeignKey.RESTRICT
         )
     ],
     indices = [
         Index(value = ["routeId"]),
         Index(value = ["placeId"]),
+        Index(value = ["terminalId"]),
         Index(value = ["routeId", "stopSequence"], unique = true)
     ]
 )
 data class RouteStopEntity(
     @PrimaryKey(autoGenerate = true) val stopId: Long = 0L,
     val routeId: Long,
-    val placeId: Long,
+    val placeId: Long? = null,
+    val terminalId: Long? = null,
     val stopSequence: Int,
     val routeKmPosition: BigDecimal
 )
@@ -148,11 +177,26 @@ data class PassengerCategoryEntity(
 
 @Entity(
     tableName = "trips",
-    indices = [Index(value = ["createdAt"])]
+    foreignKeys = [
+        ForeignKey(
+            entity = RouteEntity::class,
+            parentColumns = ["routeId"],
+            childColumns = ["routeId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [
+        Index(value = ["createdAt"]),
+        Index(value = ["routeId"])
+    ]
 )
 data class TripEntity(
     @PrimaryKey(autoGenerate = true) val tripId: Long = 0L,
     val tripName: String,
+    val routeId: Long? = null,
+    val routeNameSnapshot: String = "",
+    val startTerminalNameSnapshot: String = "",
+    val endTerminalNameSnapshot: String = "",
     val notes: String = "",
     val isActive: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
@@ -237,8 +281,34 @@ data class RouteStopWithPlace(
         parentColumn = "placeId",
         entityColumn = "placeId"
     )
-    val place: PlaceEntity
-)
+    val place: PlaceEntity?,
+    @Relation(
+        parentColumn = "terminalId",
+        entityColumn = "terminalId"
+    )
+    val terminal: TerminalEntity? = null
+) {
+    val isTerminal: Boolean
+        get() = terminal != null
+
+    val stopName: String
+        get() = terminal?.terminalName ?: place?.placeName ?: "Unknown Stop"
+
+    val stopSubtitle: String
+        get() = if (terminal != null) {
+            "Terminal"
+        } else {
+            listOfNotNull(place?.municipalityCity, place?.province)
+                .filter { it.isNotBlank() }
+                .joinToString(", ")
+        }
+
+    val effectivePlaceOrTerminalRefId: Long
+        get() = place?.placeId ?: terminal?.terminalId ?: stop.stopId
+
+    val expressRegisteredKm: BigDecimal?
+        get() = terminal?.expressRegisteredKm ?: place?.expressRegisteredKm
+}
 
 data class RouteWithStops(
     @Embedded val route: RouteEntity,
@@ -253,10 +323,27 @@ data class RouteWithStops(
         entityColumn = "groupId",
         associateBy = Junction(RouteGroupAssignmentEntity::class)
     )
-    val groups: List<RouteGroupEntity>
+    val groups: List<RouteGroupEntity>,
+    @Relation(
+        parentColumn = "startTerminalId",
+        entityColumn = "terminalId"
+    )
+    val startTerminal: TerminalEntity? = null,
+    @Relation(
+        parentColumn = "endTerminalId",
+        entityColumn = "terminalId"
+    )
+    val endTerminal: TerminalEntity? = null
 ) {
     val orderedStops: List<RouteStopWithPlace>
         get() = stops.sortedBy { it.stop.stopSequence }
+
+    val isDescendingOrder: Boolean
+        get() {
+            val firstKm = orderedStops.firstOrNull()?.stop?.routeKmPosition
+            val lastKm = orderedStops.lastOrNull()?.stop?.routeKmPosition
+            return if (firstKm != null && lastKm != null) firstKm > lastKm else false
+        }
 }
 
 data class RouteGroupWithRoutes(
@@ -268,4 +355,3 @@ data class RouteGroupWithRoutes(
     )
     val routes: List<RouteEntity>
 )
-

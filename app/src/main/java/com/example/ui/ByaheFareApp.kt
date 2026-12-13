@@ -8,12 +8,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DepartureBoard
 import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Route
@@ -39,12 +39,14 @@ import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.DepartureBoard
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -90,6 +92,7 @@ import com.example.ui.screens.PlacesScreen
 import com.example.ui.screens.RouteGroupsScreen
 import com.example.ui.screens.RoutesScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TerminalsScreen
 import com.example.ui.screens.TicketHistoryScreen
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.InkMuted
@@ -99,6 +102,7 @@ import com.example.ui.viewmodel.DashboardViewModel
 import com.example.ui.viewmodel.PlacesViewModel
 import com.example.ui.viewmodel.RoutesViewModel
 import com.example.ui.viewmodel.SettingsViewModel
+import com.example.ui.viewmodel.TerminalsViewModel
 import com.example.ui.viewmodel.TransitViewModelFactory
 import kotlinx.coroutines.delay
 
@@ -133,12 +137,14 @@ fun ByaheFareApp() {
     val factory = remember(repository) { TransitViewModelFactory(repository) }
 
     val dashboardVm: DashboardViewModel = viewModel(factory = factory)
+    val terminalsVm: TerminalsViewModel = viewModel(factory = factory)
     val placesVm: PlacesViewModel = viewModel(factory = factory)
     val routesVm: RoutesViewModel = viewModel(factory = factory)
     val calculatorVm: CalculatorViewModel = viewModel(factory = factory)
     val settingsVm: SettingsViewModel = viewModel(factory = factory)
 
     val dashboardState by dashboardVm.uiState.collectAsStateWithLifecycle()
+    val terminalsState by terminalsVm.uiState.collectAsStateWithLifecycle()
     val placesState by placesVm.uiState.collectAsStateWithLifecycle()
     val routesState by routesVm.uiState.collectAsStateWithLifecycle()
     val calculatorState by calculatorVm.uiState.collectAsStateWithLifecycle()
@@ -151,6 +157,7 @@ fun ByaheFareApp() {
 
     // Forward ViewModel feedback messages & validation errors to Snackbar
     val activeFeedback = listOfNotNull(
+        terminalsState.errorMessage ?: terminalsState.message,
         placesState.errorMessage ?: placesState.message,
         routesState.errorMessage ?: routesState.message,
         calculatorState.errorMessage ?: calculatorState.message,
@@ -160,6 +167,7 @@ fun ByaheFareApp() {
     LaunchedEffect(activeFeedback) {
         if (activeFeedback != null) {
             snackbarHostState.showSnackbar(activeFeedback)
+            terminalsVm.clearFeedback()
             placesVm.clearFeedback()
             routesVm.clearFeedback()
             calculatorVm.clearFeedback()
@@ -175,7 +183,11 @@ fun ByaheFareApp() {
     }
 
     val navigateTo: (AppDestination) -> Unit = { dest ->
-        if (dest == AppDestination.PLACES || dest == AppDestination.ROUTES || dest == AppDestination.GROUPS) {
+        if (dest == AppDestination.TERMINALS ||
+            dest == AppDestination.PLACES ||
+            dest == AppDestination.ROUTES ||
+            dest == AppDestination.GROUPS
+        ) {
             lastNetworkSubDestination = dest
         }
         currentDestination = dest
@@ -189,6 +201,7 @@ fun ByaheFareApp() {
         listOf(
             RailItemSpec(AppDestination.DASHBOARD, "Dashboard", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "rail_dashboard"),
             RailItemSpec(AppDestination.CALCULATOR, "Calculator", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "rail_calculator"),
+            RailItemSpec(AppDestination.TERMINALS, "Terminals", Icons.Rounded.DepartureBoard, Icons.Outlined.DepartureBoard, "rail_terminals"),
             RailItemSpec(AppDestination.PLACES, "Places", Icons.Rounded.Place, Icons.Outlined.Place, "rail_places"),
             RailItemSpec(AppDestination.ROUTES, "Routes", Icons.Rounded.Route, Icons.Outlined.Route, "rail_routes"),
             RailItemSpec(AppDestination.GROUPS, "Groups", Icons.Rounded.FolderCopy, Icons.Outlined.FolderCopy, "rail_groups"),
@@ -207,7 +220,7 @@ fun ByaheFareApp() {
             topBar = {
                 TopAppBar(
                     title = {
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.DirectionsBus,
                                 contentDescription = null,
@@ -232,7 +245,10 @@ fun ByaheFareApp() {
                     val activeCompactTab = when (currentDestination) {
                         AppDestination.DASHBOARD -> CompactTab.DASHBOARD
                         AppDestination.CALCULATOR -> CompactTab.CALCULATOR
-                        AppDestination.PLACES, AppDestination.ROUTES, AppDestination.GROUPS -> CompactTab.NETWORK
+                        AppDestination.TERMINALS,
+                        AppDestination.PLACES,
+                        AppDestination.ROUTES,
+                        AppDestination.GROUPS -> CompactTab.NETWORK
                         AppDestination.HISTORY -> CompactTab.HISTORY
                         AppDestination.SETTINGS -> CompactTab.SETTINGS
                     }
@@ -301,33 +317,62 @@ fun ByaheFareApp() {
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    val isNetworkTab = currentDestination == AppDestination.PLACES ||
+                    val isNetworkTab = currentDestination == AppDestination.TERMINALS ||
+                        currentDestination == AppDestination.PLACES ||
                         currentDestination == AppDestination.ROUTES ||
                         currentDestination == AppDestination.GROUPS
 
                     if (!useNavigationRail && isNetworkTab) {
                         val subTabs = listOf(
+                            AppDestination.TERMINALS to "Terminals",
                             AppDestination.PLACES to "Places",
                             AppDestination.ROUTES to "Routes",
                             AppDestination.GROUPS to "Groups"
                         )
-                        SingleChoiceSegmentedButtonRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        ) {
-                            subTabs.forEachIndexed { index, (dest, label) ->
-                                SegmentedButton(
-                                    selected = currentDestination == dest,
-                                    onClick = { navigateTo(dest) },
-                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = subTabs.size),
-                                    modifier = Modifier.testTag("network_segment_${label.lowercase()}")
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            if (maxWidth >= 420.dp) {
+                                SingleChoiceSegmentedButtonRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    subTabs.forEachIndexed { index, (dest, label) ->
+                                        SegmentedButton(
+                                            selected = currentDestination == dest,
+                                            onClick = { navigateTo(dest) },
+                                            shape = SegmentedButtonDefaults.itemShape(index = index, count = subTabs.size),
+                                            modifier = Modifier.testTag("network_segment_${label.lowercase()}")
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    subTabs.forEach { (dest, label) ->
+                                        FilterChip(
+                                            selected = currentDestination == dest,
+                                            onClick = { navigateTo(dest) },
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("network_segment_${label.lowercase()}")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -343,8 +388,9 @@ fun ByaheFareApp() {
                             AppDestination.CALCULATOR -> CalculatorScreen(
                                 uiState = calculatorState,
                                 onSelectTrip = calculatorVm::selectTrip,
-                                onCreateTrip = { name, notes, onSuccess ->
+                                onCreateTrip = { routeId, name, notes, onSuccess ->
                                     calculatorVm.createTrip(
+                                        routeId = routeId,
                                         tripName = name,
                                         notes = notes,
                                         selectAfterCreate = true,
@@ -359,6 +405,15 @@ fun ByaheFareApp() {
                                 onSetPassengerCount = calculatorVm::setPassengerCount,
                                 onIssueTicket = calculatorVm::issueTicket,
                                 onGoToRoutes = { navigateTo(AppDestination.ROUTES) }
+                            )
+
+                            AppDestination.TERMINALS -> TerminalsScreen(
+                                uiState = terminalsState,
+                                onSearchChange = terminalsVm::onSearchChange,
+                                onStatusFilterChange = terminalsVm::onStatusFilterChange,
+                                onSaveTerminal = terminalsVm::saveTerminal,
+                                onToggleActive = terminalsVm::toggleTerminalActive,
+                                onDeleteTerminal = terminalsVm::deleteTerminal
                             )
 
                             AppDestination.PLACES -> PlacesScreen(
@@ -390,17 +445,19 @@ fun ByaheFareApp() {
                                 uiState = calculatorState,
                                 onSearchChange = calculatorVm::onTicketSearchChange,
                                 onSelectTripForCalculator = calculatorVm::selectTrip,
-                                onCreateTrip = { name, notes, onSuccess ->
+                                onCreateTrip = { routeId, name, notes, onSuccess ->
                                     calculatorVm.createTrip(
+                                        routeId = routeId,
                                         tripName = name,
                                         notes = notes,
                                         selectAfterCreate = true,
                                         onSuccess = onSuccess
                                     )
                                 },
-                                onRenameTrip = { tripId, name, notes, onSuccess ->
+                                onRenameTrip = { tripId, routeId, name, notes, onSuccess ->
                                     calculatorVm.renameTrip(
                                         tripId = tripId,
+                                        routeId = routeId,
                                         tripName = name,
                                         notes = notes,
                                         onSuccess = onSuccess

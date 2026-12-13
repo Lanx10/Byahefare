@@ -12,6 +12,7 @@ import com.example.data.local.RouteGroupEntity
 import com.example.data.local.RouteGroupWithRoutes
 import com.example.data.local.RouteStopEntity
 import com.example.data.local.RouteWithStops
+import com.example.data.local.TerminalEntity
 import com.example.data.local.TicketEntity
 import com.example.data.local.TripEntity
 import com.example.data.local.TripWithTickets
@@ -29,12 +30,15 @@ import java.util.Date
 import java.util.Locale
 
 data class RouteStopDraft(
-    val placeId: Long,
+    val placeId: Long? = null,
+    val terminalId: Long? = null,
     val placeName: String,
-    val routeKmPosition: BigDecimal
+    val routeKmPosition: BigDecimal,
+    val isTerminal: Boolean = terminalId != null
 )
 
 class TransitRepository(private val database: AppDatabase) {
+    private val terminalDao = database.terminalDao()
     private val placeDao = database.placeDao()
     private val routeDao = database.routeDao()
     private val stopDao = database.routeStopDao()
@@ -44,6 +48,8 @@ class TransitRepository(private val database: AppDatabase) {
     private val tripDao = database.tripDao()
     private val ticketDao = database.ticketDao()
 
+    val allTerminals: Flow<List<TerminalEntity>> = terminalDao.observeAllTerminals()
+    val activeTerminals: Flow<List<TerminalEntity>> = terminalDao.observeActiveTerminals()
     val allPlaces: Flow<List<PlaceEntity>> = placeDao.observeAllPlaces()
     val recentPlaces: Flow<List<PlaceEntity>> = placeDao.observeRecentPlaces(5)
     val allRoutes: Flow<List<RouteWithStops>> = routeDao.observeAllRoutesWithStops()
@@ -59,6 +65,70 @@ class TransitRepository(private val database: AppDatabase) {
 
     suspend fun ensureInitialized() {
         DatabaseSeeder.seedIfEmpty(database)
+    }
+
+    // --- Terminal Management ---
+
+    suspend fun saveTerminal(
+        editingId: Long?,
+        terminalName: String,
+        registeredKm: BigDecimal,
+        expressRegisteredKm: BigDecimal? = null,
+        description: String = "",
+        isActive: Boolean = true
+    ): Result<Unit> = runCatching {
+        val cleanName = terminalName.trim()
+        require(cleanName.isNotEmpty()) { "Terminal name is required." }
+        require(registeredKm >= BigDecimal.ZERO) { "Registered Kilometer must be 0 or greater." }
+        if (expressRegisteredKm != null) {
+            require(expressRegisteredKm >= BigDecimal.ZERO) { "Express Kilometer must be 0 or greater." }
+        }
+
+        val existing = terminalDao.findByNameIgnoreCase(cleanName)
+        if (existing != null && existing.terminalId != (editingId ?: -1L)) {
+            throw IllegalArgumentException("A terminal named \"$cleanName\" is already registered.")
+        }
+
+        val now = System.currentTimeMillis()
+        if (editingId == null) {
+            terminalDao.insertTerminal(
+                TerminalEntity(
+                    terminalName = cleanName,
+                    registeredKm = registeredKm,
+                    expressRegisteredKm = expressRegisteredKm,
+                    description = description.trim(),
+                    isActive = isActive,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        } else {
+            val current = terminalDao.getTerminalById(editingId)
+                ?: throw IllegalArgumentException("Terminal not found.")
+            terminalDao.updateTerminal(
+                current.copy(
+                    terminalName = cleanName,
+                    registeredKm = registeredKm,
+                    expressRegisteredKm = expressRegisteredKm,
+                    description = description.trim(),
+                    isActive = isActive,
+                    updatedAt = now
+                )
+            )
+        }
+    }
+
+    suspend fun deleteTerminal(terminalId: Long): Result<Unit> = runCatching {
+        val routeNames = (routeDao.getRouteNamesUsingTerminal(terminalId) +
+            stopDao.getRouteNamesUsingTerminal(terminalId)).distinct()
+        if (routeNames.isNotEmpty()) {
+            val sample = routeNames.take(2).joinToString(", ")
+            val suffix = if (routeNames.size > 2) " and ${routeNames.size - 2} more" else ""
+            throw IllegalStateException(
+                "Cannot delete this terminal because it is assigned to route(s): $sample$suffix. Deactivate it or edit those routes first."
+            )
+        }
+        terminalDao.deleteTerminalById(terminalId)
     }
 
     // --- Place Management ---
@@ -138,6 +208,8 @@ class TransitRepository(private val database: AppDatabase) {
         editingRouteId: Long?,
         routeCode: String,
         routeName: String,
+        startTerminalId: Long? = null,
+        endTerminalId: Long? = null,
         pesoPerKmRate: BigDecimal?,
         isActive: Boolean,
         stops: List<RouteStopDraft>
@@ -145,28 +217,118 @@ class TransitRepository(private val database: AppDatabase) {
         val cleanName = routeName.trim()
         val cleanCode = routeCode.trim().uppercase(Locale.US)
         require(cleanName.isNotEmpty()) { "Route name is required." }
-        require(stops.size >= 2) { "A route must have at least 2 stops (origin and destination)." }
 
         if (pesoPerKmRate != null) {
             require(pesoPerKmRate > BigDecimal.ZERO) { "Route Peso per KM rate must be greater than ₱0.00." }
         }
 
-        val seenPlaceIds = mutableSetOf<Long>()
-        for (stop in stops) {
-            require(stop.routeKmPosition >= BigDecimal.ZERO) {
-                "Stop \"${stop.placeName}\" cannot have a negative kilometer position."
+        val orderedStops: List<RouteStopDraft> = if (startTerminalId != null || endTerminalId != null) {
+            require(startTerminalId != null && endTerminalId != null) {
+                "Please select both a Starting Terminal and an Ending Terminal."
             }
-            require(seenPlaceIds.add(stop.placeId)) {
-                "Duplicate stop \"${stop.placeName}\" detected. Each place can appear once in a route."
+            require(startTerminalId != endTerminalId) {
+                "Starting Terminal and Ending Terminal must be different."
             }
-        }
+            val startTerminal = terminalDao.getTerminalById(startTerminalId)
+                ?: throw IllegalArgumentException("Selected Starting Terminal was not found.")
+            val endTerminal = terminalDao.getTerminalById(endTerminalId)
+                ?: throw IllegalArgumentException("Selected Ending Terminal was not found.")
+            require(startTerminal.registeredKm != endTerminal.registeredKm) {
+                "Starting Terminal and Ending Terminal cannot share the same registered KM."
+            }
 
-        for (i in 1 until stops.size) {
-            val prev = stops[i - 1]
-            val curr = stops[i]
-            require(curr.routeKmPosition > prev.routeKmPosition) {
-                "Invalid KM sequence: \"${curr.placeName}\" (${curr.routeKmPosition} KM) must be greater than \"${prev.placeName}\" (${prev.routeKmPosition} KM)."
+            val isDescending = startTerminal.registeredKm > endTerminal.registeredKm
+            val intermediatePlaces = stops.filter { !it.isTerminal && it.placeId != null }
+            val seenPlaceIds = mutableSetOf<Long>()
+            for (stop in intermediatePlaces) {
+                require(stop.routeKmPosition >= BigDecimal.ZERO) {
+                    "Stop \"${stop.placeName}\" cannot have a negative kilometer position."
+                }
+                val pid = stop.placeId!!
+                require(seenPlaceIds.add(pid)) {
+                    "Duplicate stop \"${stop.placeName}\" detected. Each place can appear once in a route."
+                }
             }
+
+            val sortedIntermediate = if (isDescending) {
+                intermediatePlaces.sortedByDescending { it.routeKmPosition }
+            } else {
+                intermediatePlaces.sortedBy { it.routeKmPosition }
+            }
+
+            val assembled = buildList {
+                add(
+                    RouteStopDraft(
+                        placeId = null,
+                        terminalId = startTerminal.terminalId,
+                        placeName = startTerminal.terminalName,
+                        routeKmPosition = startTerminal.registeredKm,
+                        isTerminal = true
+                    )
+                )
+                addAll(sortedIntermediate)
+                add(
+                    RouteStopDraft(
+                        placeId = null,
+                        terminalId = endTerminal.terminalId,
+                        placeName = endTerminal.terminalName,
+                        routeKmPosition = endTerminal.registeredKm,
+                        isTerminal = true
+                    )
+                )
+            }
+
+            for (i in 1 until assembled.size) {
+                val prev = assembled[i - 1]
+                val curr = assembled[i]
+                val validOrder = if (isDescending) {
+                    curr.routeKmPosition < prev.routeKmPosition
+                } else {
+                    curr.routeKmPosition > prev.routeKmPosition
+                }
+                require(validOrder) {
+                    if (isDescending) {
+                        "For Highest-to-Lowest KM (${startTerminal.registeredKm} → ${endTerminal.registeredKm}), \"${curr.placeName}\" (${curr.routeKmPosition} KM) must be lower than \"${prev.placeName}\" (${prev.routeKmPosition} KM)."
+                    } else {
+                        "For Lowest-to-Highest KM (${startTerminal.registeredKm} → ${endTerminal.registeredKm}), \"${curr.placeName}\" (${curr.routeKmPosition} KM) must be greater than \"${prev.placeName}\" (${prev.routeKmPosition} KM)."
+                    }
+                }
+            }
+            assembled
+        } else {
+            require(stops.size >= 2) { "A route must have at least 2 stops (origin and destination)." }
+            val seenPlaceIds = mutableSetOf<Long>()
+            val seenTerminalIds = mutableSetOf<Long>()
+            for (stop in stops) {
+                require(stop.routeKmPosition >= BigDecimal.ZERO) {
+                    "Stop \"${stop.placeName}\" cannot have a negative kilometer position."
+                }
+                if (stop.placeId != null) {
+                    require(seenPlaceIds.add(stop.placeId)) {
+                        "Duplicate stop \"${stop.placeName}\" detected. Each place can appear once in a route."
+                    }
+                }
+                if (stop.terminalId != null) {
+                    require(seenTerminalIds.add(stop.terminalId)) {
+                        "Duplicate terminal \"${stop.placeName}\" detected."
+                    }
+                }
+            }
+
+            val isDescending = stops.first().routeKmPosition > stops.last().routeKmPosition
+            for (i in 1 until stops.size) {
+                val prev = stops[i - 1]
+                val curr = stops[i]
+                val validOrder = if (isDescending) {
+                    curr.routeKmPosition < prev.routeKmPosition
+                } else {
+                    curr.routeKmPosition > prev.routeKmPosition
+                }
+                require(validOrder) {
+                    "Invalid KM sequence between \"${prev.placeName}\" (${prev.routeKmPosition} KM) and \"${curr.placeName}\" (${curr.routeKmPosition} KM)."
+                }
+            }
+            stops
         }
 
         val duplicateName = routeDao.findByNameIgnoreCase(cleanName)
@@ -174,9 +336,11 @@ class TransitRepository(private val database: AppDatabase) {
             throw IllegalArgumentException("A route named \"$cleanName\" already exists.")
         }
 
-        val originName = stops.first().placeName
-        val destinationName = stops.last().placeName
-        val totalDistance = stops.last().routeKmPosition.subtract(stops.first().routeKmPosition)
+        val originName = orderedStops.first().placeName
+        val destinationName = orderedStops.last().placeName
+        val totalDistance = orderedStops.last().routeKmPosition
+            .subtract(orderedStops.first().routeKmPosition)
+            .abs()
         val now = System.currentTimeMillis()
 
         database.withTransaction {
@@ -188,6 +352,8 @@ class TransitRepository(private val database: AppDatabase) {
                     RouteEntity(
                         routeCode = finalCode,
                         routeName = cleanName,
+                        startTerminalId = startTerminalId,
+                        endTerminalId = endTerminalId,
                         originName = originName,
                         destinationName = destinationName,
                         totalDistanceKm = totalDistance,
@@ -204,6 +370,8 @@ class TransitRepository(private val database: AppDatabase) {
                     existing.copy(
                         routeCode = cleanCode.ifEmpty { existing.routeCode },
                         routeName = cleanName,
+                        startTerminalId = startTerminalId,
+                        endTerminalId = endTerminalId,
                         originName = originName,
                         destinationName = destinationName,
                         totalDistanceKm = totalDistance,
@@ -216,10 +384,11 @@ class TransitRepository(private val database: AppDatabase) {
                 editingRouteId
             }
 
-            val stopEntities = stops.mapIndexed { index, draft ->
+            val stopEntities = orderedStops.mapIndexed { index, draft ->
                 RouteStopEntity(
                     routeId = routeId,
                     placeId = draft.placeId,
+                    terminalId = draft.terminalId,
                     stopSequence = index + 1,
                     routeKmPosition = draft.routeKmPosition
                 )
@@ -382,15 +551,30 @@ class TransitRepository(private val database: AppDatabase) {
     suspend fun saveTrip(
         editingTripId: Long?,
         tripName: String,
+        routeId: Long? = null,
         notes: String = ""
     ): Result<Long> = runCatching {
         val cleanName = tripName.trim()
         require(cleanName.isNotEmpty()) { "Trip name is required." }
+        val route = if (routeId != null) {
+            routeDao.getRouteById(routeId)
+                ?: throw IllegalArgumentException("Selected route was not found.")
+        } else {
+            null
+        }
+        val routeNameSnapshot = route?.routeName ?: ""
+        val startSnapshot = route?.originName ?: ""
+        val endSnapshot = route?.destinationName ?: ""
+
         val now = System.currentTimeMillis()
         if (editingTripId == null) {
             tripDao.insertTrip(
                 TripEntity(
                     tripName = cleanName,
+                    routeId = routeId,
+                    routeNameSnapshot = routeNameSnapshot,
+                    startTerminalNameSnapshot = startSnapshot,
+                    endTerminalNameSnapshot = endSnapshot,
                     notes = notes.trim(),
                     isActive = true,
                     createdAt = now,
@@ -403,6 +587,10 @@ class TransitRepository(private val database: AppDatabase) {
             tripDao.updateTrip(
                 current.copy(
                     tripName = cleanName,
+                    routeId = routeId ?: current.routeId,
+                    routeNameSnapshot = if (route != null) routeNameSnapshot else current.routeNameSnapshot,
+                    startTerminalNameSnapshot = if (route != null) startSnapshot else current.startTerminalNameSnapshot,
+                    endTerminalNameSnapshot = if (route != null) endSnapshot else current.endTerminalNameSnapshot,
                     notes = notes.trim(),
                     updatedAt = now
                 )
@@ -436,10 +624,15 @@ class TransitRepository(private val database: AppDatabase) {
             } else {
                 tripDao.getLatestTripSync()
             } ?: run {
+                val route = routeDao.getRouteById(calculation.routeId)
                 val defaultName = "Trip 1"
                 val newId = tripDao.insertTrip(
                     TripEntity(
                         tripName = defaultName,
+                        routeId = route?.routeId ?: calculation.routeId,
+                        routeNameSnapshot = route?.routeName ?: calculation.routeName,
+                        startTerminalNameSnapshot = route?.originName ?: calculation.originName,
+                        endTerminalNameSnapshot = route?.destinationName ?: calculation.destinationName,
                         notes = "Default active trip",
                         isActive = true,
                         createdAt = now,
@@ -449,6 +642,10 @@ class TransitRepository(private val database: AppDatabase) {
                 TripEntity(
                     tripId = newId,
                     tripName = defaultName,
+                    routeId = route?.routeId ?: calculation.routeId,
+                    routeNameSnapshot = route?.routeName ?: calculation.routeName,
+                    startTerminalNameSnapshot = route?.originName ?: calculation.originName,
+                    endTerminalNameSnapshot = route?.destinationName ?: calculation.destinationName,
                     notes = "Default active trip",
                     isActive = true,
                     createdAt = now,
@@ -522,6 +719,7 @@ class TransitRepository(private val database: AppDatabase) {
             exportedAt = System.currentTimeMillis(),
             fareConfig = configDao.getConfigSync() ?: FareConfigEntity(),
             passengerCategories = categoryDao.getAllCategoriesSync(),
+            terminals = terminalDao.getAllTerminalsSync(),
             places = placeDao.getAllPlacesSync(),
             routes = routeDao.getAllRoutesSync(),
             routeStops = stopDao.getAllStopsSync(),
@@ -547,12 +745,14 @@ class TransitRepository(private val database: AppDatabase) {
             groupDao.deleteAllGroups()
             routeDao.deleteAll()
             placeDao.deleteAll()
+            terminalDao.deleteAll()
             categoryDao.deleteAll()
             configDao.deleteAll()
 
             // Insert parents before children
             configDao.upsertConfig(payload.fareConfig)
             categoryDao.insertAll(payload.passengerCategories)
+            terminalDao.insertAll(payload.terminals)
             placeDao.insertAll(payload.places)
             routeDao.insertAll(payload.routes)
             stopDao.insertStops(payload.routeStops)

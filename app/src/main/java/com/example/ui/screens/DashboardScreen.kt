@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.DepartureBoard
+import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Payments
@@ -70,6 +72,7 @@ import com.example.ui.viewmodel.DashboardUiState
 enum class AppDestination {
     DASHBOARD,
     CALCULATOR,
+    TERMINALS,
     PLACES,
     ROUTES,
     GROUPS,
@@ -113,6 +116,15 @@ fun DashboardScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 MetricStatCard(
+                                    title = "Terminals",
+                                    value = uiState.totalTerminals.toString(),
+                                    subtitle = "${uiState.activeTerminals} active hubs",
+                                    icon = Icons.Rounded.DepartureBoard,
+                                    accentColor = MaterialTheme.colorScheme.secondary,
+                                    onClick = { onNavigate(AppDestination.TERMINALS) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                MetricStatCard(
                                     title = "Registered Places",
                                     value = uiState.totalPlaces.toString(),
                                     subtitle = "${uiState.activePlaces} active stops",
@@ -130,6 +142,8 @@ fun DashboardScreen(
                                     onClick = { onNavigate(AppDestination.ROUTES) },
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 MetricStatCard(
                                     title = "Route Groups",
                                     value = uiState.totalGroups.toString(),
@@ -139,23 +153,12 @@ fun DashboardScreen(
                                     onClick = { onNavigate(AppDestination.GROUPS) },
                                     modifier = Modifier.weight(1f)
                                 )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                MetricStatCard(
-                                    title = "Active Routes",
-                                    value = uiState.activeRoutes.toString(),
-                                    subtitle = "Ready for ticketing",
-                                    icon = Icons.Rounded.ConfirmationNumber,
-                                    accentColor = MaterialTheme.colorScheme.primary,
-                                    onClick = { onNavigate(AppDestination.ROUTES) },
-                                    modifier = Modifier.weight(1f)
-                                )
                                 MetricStatCard(
                                     title = "Trip History",
                                     value = "${uiState.totalTrips} trips",
                                     subtitle = "${uiState.totalTicketsIssued} tickets • ${MoneyFormatter.formatCurrency(uiState.totalRevenue, uiState.currencySymbol)}",
                                     icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                                    accentColor = MaterialTheme.colorScheme.secondary,
+                                    accentColor = MaterialTheme.colorScheme.primary,
                                     onClick = { onNavigate(AppDestination.HISTORY) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -174,6 +177,15 @@ fun DashboardScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 MetricStatCard(
+                                    title = "Terminals",
+                                    value = uiState.totalTerminals.toString(),
+                                    subtitle = "${uiState.activeTerminals} active",
+                                    icon = Icons.Rounded.DepartureBoard,
+                                    accentColor = MaterialTheme.colorScheme.secondary,
+                                    onClick = { onNavigate(AppDestination.TERMINALS) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                MetricStatCard(
                                     title = "Places",
                                     value = uiState.totalPlaces.toString(),
                                     subtitle = "${uiState.activePlaces} active",
@@ -182,6 +194,8 @@ fun DashboardScreen(
                                     onClick = { onNavigate(AppDestination.PLACES) },
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 MetricStatCard(
                                     title = "Routes",
                                     value = uiState.totalRoutes.toString(),
@@ -189,17 +203,6 @@ fun DashboardScreen(
                                     icon = Icons.Rounded.Route,
                                     accentColor = MaterialTheme.colorScheme.tertiary,
                                     onClick = { onNavigate(AppDestination.ROUTES) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                MetricStatCard(
-                                    title = "Route Groups",
-                                    value = uiState.totalGroups.toString(),
-                                    subtitle = "Corridors",
-                                    icon = Icons.Rounded.FolderCopy,
-                                    accentColor = MaterialTheme.colorScheme.secondary,
-                                    onClick = { onNavigate(AppDestination.GROUPS) },
                                     modifier = Modifier.weight(1f)
                                 )
                                 MetricStatCard(
@@ -389,6 +392,7 @@ private fun QuickActionsCard(onNavigate: (AppDestination) -> Unit) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val useTwoColumns = maxWidth < 340.dp
             val items = listOf(
+                Triple("Terminals", Icons.Rounded.DepartureBoard, AppDestination.TERMINALS),
                 Triple("Places", Icons.Rounded.Place, AppDestination.PLACES),
                 Triple("Routes", Icons.Rounded.Route, AppDestination.ROUTES),
                 Triple("Groups", Icons.Rounded.FolderCopy, AppDestination.GROUPS),

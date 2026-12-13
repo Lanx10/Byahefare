@@ -93,25 +93,29 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         TripAndFeedbackState(tId, query, notice, msg, err)
     }
 
-    val uiState: StateFlow<CalculatorUiState> = combine(
+    private val repoDataFlow = combine(
         repository.activeRoutes,
         repository.fareConfig,
         repository.allTripsWithTickets,
-        repository.allTickets,
+        repository.allTickets
+    ) { routes, config, trips, tickets ->
+        RepoDataBundle(routes, config, trips, tickets)
+    }
+
+    val uiState: StateFlow<CalculatorUiState> = combine(
+        repoDataFlow,
         selectionFlow,
         tripAndFeedbackFlow
-    ) { flows ->
-        @Suppress("UNCHECKED_CAST")
-        val routes = flows[0] as List<RouteWithStops>
-        val config = flows[1] as FareConfigEntity
-        @Suppress("UNCHECKED_CAST")
-        val trips = flows[2] as List<TripWithTickets>
-        @Suppress("UNCHECKED_CAST")
-        val allTickets = flows[3] as List<TicketEntity>
-        val sel = flows[4] as SelectionState
-        val tfb = flows[5] as TripAndFeedbackState
+    ) { data, sel, tfb ->
+        val routes = data.routes
+        val config = data.config
+        val trips = data.trips
+        val allTickets = data.tickets
 
-        val route = routes.firstOrNull { it.route.routeId == sel.routeId } ?: routes.firstOrNull()
+        val activeTrip = trips.firstOrNull { it.trip.tripId == tfb.tripId } ?: trips.firstOrNull()
+        val route = routes.firstOrNull { it.route.routeId == sel.routeId }
+            ?: activeTrip?.trip?.routeId?.let { tripRouteId -> routes.firstOrNull { it.route.routeId == tripRouteId } }
+            ?: routes.firstOrNull()
         val orderedStops = route?.orderedStops ?: emptyList()
 
         val originStop = orderedStops.firstOrNull { it.stop.stopId == sel.originStopId }
@@ -127,17 +131,15 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             ?: orderedStops.firstOrNull { it.stop.stopId == sel.destinationStopId }
             ?: validDestinations.lastOrNull()
 
-        val activeTrip = trips.firstOrNull { it.trip.tripId == tfb.tripId } ?: trips.firstOrNull()
-
         val calcResult = if (route != null && originStop != null && destinationStop != null) {
             val effectiveRate = route.route.pesoPerKmRate ?: config.defaultPesoPerKm
             val effectiveOriginKm = if (sel.isExpressMode) {
-                originStop.place.expressRegisteredKm ?: originStop.stop.routeKmPosition
+                originStop.expressRegisteredKm ?: originStop.stop.routeKmPosition
             } else {
                 originStop.stop.routeKmPosition
             }
             val effectiveDestKm = if (sel.isExpressMode) {
-                destinationStop.place.expressRegisteredKm ?: destinationStop.stop.routeKmPosition
+                destinationStop.expressRegisteredKm ?: destinationStop.stop.routeKmPosition
             } else {
                 destinationStop.stop.routeKmPosition
             }
@@ -145,12 +147,12 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                 FareCalculationInput(
                     routeId = route.route.routeId,
                     routeName = route.route.routeName,
-                    originPlaceId = originStop.place.placeId,
-                    originName = originStop.place.placeName,
+                    originPlaceId = originStop.effectivePlaceOrTerminalRefId,
+                    originName = originStop.stopName,
                     originSequence = originStop.stop.stopSequence,
                     originKm = effectiveOriginKm,
-                    destinationPlaceId = destinationStop.place.placeId,
-                    destinationName = destinationStop.place.placeName,
+                    destinationPlaceId = destinationStop.effectivePlaceOrTerminalRefId,
+                    destinationName = destinationStop.stopName,
                     destinationSequence = destinationStop.stop.stopSequence,
                     destinationKm = effectiveDestKm,
                     effectiveRatePerKm = effectiveRate,
@@ -186,6 +188,9 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         val filteredTrips = trips.filter { tripWithTickets ->
             tq.isEmpty() ||
                 tripWithTickets.trip.tripName.lowercase().contains(tq) ||
+                tripWithTickets.trip.routeNameSnapshot.lowercase().contains(tq) ||
+                tripWithTickets.trip.startTerminalNameSnapshot.lowercase().contains(tq) ||
+                tripWithTickets.trip.endTerminalNameSnapshot.lowercase().contains(tq) ||
                 tripWithTickets.trip.notes.lowercase().contains(tq) ||
                 tripWithTickets.tickets.any { t ->
                     t.ticketNumber.lowercase().contains(tq) ||
@@ -246,9 +251,17 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
 
     fun selectTrip(tripId: Long) {
         selectedTripId.value = tripId
+        val matchedTrip = uiState.value.trips.firstOrNull { it.trip.tripId == tripId }
+        val tripRouteId = matchedTrip?.trip?.routeId
+        if (tripRouteId != null && uiState.value.activeRoutes.any { it.route.routeId == tripRouteId }) {
+            selectedRouteId.value = tripRouteId
+            selectedOriginStopId.value = null
+            selectedDestinationStopId.value = null
+        }
     }
 
     fun createTrip(
+        routeId: Long?,
         tripName: String,
         notes: String = "",
         selectAfterCreate: Boolean = true,
@@ -258,10 +271,16 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             repository.saveTrip(
                 editingTripId = null,
                 tripName = tripName,
+                routeId = routeId,
                 notes = notes
             ).onSuccess { newId ->
                 if (selectAfterCreate) {
                     selectedTripId.value = newId
+                    if (routeId != null) {
+                        selectedRouteId.value = routeId
+                        selectedOriginStopId.value = null
+                        selectedDestinationStopId.value = null
+                    }
                 }
                 message.value = "Trip \"${tripName.trim()}\" created."
                 onSuccess()
@@ -273,6 +292,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
 
     fun renameTrip(
         tripId: Long,
+        routeId: Long?,
         tripName: String,
         notes: String = "",
         onSuccess: () -> Unit = {}
@@ -281,8 +301,14 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             repository.saveTrip(
                 editingTripId = tripId,
                 tripName = tripName,
+                routeId = routeId,
                 notes = notes
             ).onSuccess {
+                if (selectedTripId.value == tripId && routeId != null) {
+                    selectedRouteId.value = routeId
+                    selectedOriginStopId.value = null
+                    selectedDestinationStopId.value = null
+                }
                 message.value = "Trip updated."
                 onSuccess()
             }.onFailure { ex ->
@@ -332,8 +358,8 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         viewModelScope.launch {
             repository.issueTicket(
                 calculation = validCalc,
-                originPlaceId = origin.place.placeId,
-                destinationPlaceId = dest.place.placeId,
+                originPlaceId = origin.effectivePlaceOrTerminalRefId,
+                destinationPlaceId = dest.effectivePlaceOrTerminalRefId,
                 config = state.config,
                 tripId = state.selectedTrip?.trip?.tripId
             ).onSuccess { ticket ->
@@ -379,6 +405,13 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         message.value = null
         errorMessage.value = null
     }
+
+    private data class RepoDataBundle(
+        val routes: List<RouteWithStops>,
+        val config: FareConfigEntity,
+        val trips: List<TripWithTickets>,
+        val tickets: List<TicketEntity>
+    )
 
     private data class SelectionState(
         val routeId: Long?,

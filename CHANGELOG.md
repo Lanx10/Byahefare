@@ -4,6 +4,11 @@ All notable updates and APK releases for **ByaheFare** are documented here so ev
 
 ---
 
+## v1.8.0 — Terminals, Directional Route Ordering & Route-First Trips
+- **Terminals Management**: Added a dedicated **Terminals** section with Registered KM (and optional Express KM) for bus terminals used as Route origins and destinations.
+- **Automatic Route Stop Ordering**: Routes pick a **Starting Terminal** and **Ending Terminal**, automatically ordering all intermediate places from **Lowest → Highest KM** when starting at the lower KM terminal, or **Highest → Lowest KM** when starting at the higher KM terminal.
+- **Route-First Trip Creation**: Creating a Trip now selects a Route (`Starting Terminal → Ending Terminal`) first and loads that route automatically in the Fare Calculator.
+
 ## v1.7.0 — Versioned Releases, Changelog & Install Verification
 - **Unique Versioned APKs**: Every GitHub build now increments `versionCode` and `versionName` and publishes its own tagged GitHub Release (`ByaheFare-v1.7.<run>.apk`) instead of overwriting `latest-apk`, preventing browser cache/partial-download corruption (`package appears to be invalid`).
 - **APK Integrity Verification in CI**: Added `unzip -t`, `zipalign -c`, and `apksigner verify` checks before publishing any APK release.
