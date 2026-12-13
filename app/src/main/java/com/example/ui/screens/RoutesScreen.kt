@@ -581,11 +581,13 @@ private fun RouteEditorDialog(
                                 },
                                 onClick = {
                                     val suggestedKm = if (stopsList.isEmpty()) {
-                                        "0"
+                                        "00"
                                     } else {
                                         val lastValid = stopsList.lastOrNull()?.kmText?.toBigDecimalOrNull()
                                         if (lastValid != null && place.registeredKm <= lastValid) {
                                             lastValid.add(BigDecimal("10")).stripTrailingZeros().toPlainString()
+                                        } else if (place.registeredKm.compareTo(BigDecimal.ZERO) == 0) {
+                                            "00"
                                         } else {
                                             place.registeredKm.stripTrailingZeros().toPlainString()
                                         }

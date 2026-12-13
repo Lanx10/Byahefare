@@ -111,7 +111,9 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                     minimumFare = config.minimumFare,
                     roundingMethod = config.roundingMethod,
                     passengerCategoryName = category.name,
+                    discountType = category.discountType,
                     discountPercent = category.discountPercent,
+                    discountPerKm = category.discountPerKm,
                     passengerCount = sel.passengerCount,
                     currencySymbol = config.currencySymbol
                 )

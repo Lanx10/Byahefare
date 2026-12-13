@@ -17,7 +17,7 @@ object DatabaseSeeder {
                     configId = 1,
                     defaultPesoPerKm = BigDecimal("1.50"),
                     minimumFare = BigDecimal("15.00"),
-                    roundingMethod = RoundingMethod.EXACT_CENTAVO,
+                    roundingMethod = RoundingMethod.NEAREST_PESO,
                     currencyCode = "PHP",
                     currencySymbol = "₱",
                     companyName = "ByaheFare Transit Lines",

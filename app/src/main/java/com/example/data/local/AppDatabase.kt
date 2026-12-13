@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -17,7 +19,7 @@ import androidx.room.TypeConverters
         PassengerCategoryEntity::class,
         TicketEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(RoomConverters::class)
@@ -34,13 +36,36 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE fare_configurations ADD COLUMN githubRepoUrl TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "UPDATE fare_configurations SET roundingMethod = 'NEAREST_PESO' WHERE roundingMethod = 'EXACT_CENTAVO'"
+                )
+                db.execSQL(
+                    "ALTER TABLE passenger_categories ADD COLUMN discountType TEXT NOT NULL DEFAULT 'PERCENTAGE'"
+                )
+                db.execSQL(
+                    "ALTER TABLE passenger_categories ADD COLUMN discountPerKm TEXT NOT NULL DEFAULT '0'"
+                )
+                db.execSQL(
+                    "ALTER TABLE tickets ADD COLUMN discountSummarySnapshot TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "byahefare_offline.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

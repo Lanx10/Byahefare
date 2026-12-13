@@ -459,7 +459,11 @@ fun TicketReceiptCard(
                     )
                     ReceiptRow(
                         "Passenger Type",
-                        "${ticket.passengerCategoryName} (${MoneyFormatter.formatDecimalPlain(ticket.discountPercent, 0)}%)"
+                        if (ticket.discountSummarySnapshot.isNotBlank()) {
+                            "${ticket.passengerCategoryName} • ${ticket.discountSummarySnapshot}"
+                        } else {
+                            "${ticket.passengerCategoryName} (${MoneyFormatter.formatDecimalPlain(ticket.discountPercent, 0)}%)"
+                        }
                     )
                     if (ticket.discountAmountPerPassenger > java.math.BigDecimal.ZERO) {
                         ReceiptRow(

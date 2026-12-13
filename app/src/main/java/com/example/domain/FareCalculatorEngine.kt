@@ -34,6 +34,9 @@ object FareCalculatorEngine {
         if (input.discountPercent < BigDecimal.ZERO || input.discountPercent > ONE_HUNDRED) {
             return FareCalculationResult.Invalid("Discount percentage must be between 0% and 100%.")
         }
+        if (input.discountPerKm < BigDecimal.ZERO) {
+            return FareCalculationResult.Invalid("Discount per KM cannot be negative.")
+        }
 
         val rawDistanceFare = distanceKm
             .multiply(input.effectiveRatePerKm)
@@ -43,11 +46,39 @@ object FareCalculatorEngine {
         val minimumFareApplied = rawDistanceFare < minimumFareNormalized
         val baseFarePerPassenger = if (minimumFareApplied) minimumFareNormalized else rawDistanceFare
 
-        val discountAmountPerPassenger = baseFarePerPassenger
-            .multiply(input.discountPercent)
-            .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP)
+        val effectiveRateAfterDiscount: BigDecimal
+        val discountPerKmAmount: BigDecimal
+        val discountAmountPerPassenger: BigDecimal
 
-        val discountedFare = baseFarePerPassenger.subtract(discountAmountPerPassenger)
+        when (input.discountType) {
+            DiscountType.PERCENTAGE -> {
+                discountPerKmAmount = input.effectiveRatePerKm
+                    .multiply(input.discountPercent)
+                    .divide(ONE_HUNDRED, 4, RoundingMode.HALF_UP)
+                effectiveRateAfterDiscount = input.effectiveRatePerKm
+                    .subtract(discountPerKmAmount)
+                    .max(BigDecimal.ZERO)
+                    .setScale(2, RoundingMode.HALF_UP)
+                discountAmountPerPassenger = baseFarePerPassenger
+                    .multiply(input.discountPercent)
+                    .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP)
+            }
+
+            DiscountType.PESO_PER_KM -> {
+                discountPerKmAmount = input.discountPerKm.min(input.effectiveRatePerKm)
+                effectiveRateAfterDiscount = input.effectiveRatePerKm
+                    .subtract(discountPerKmAmount)
+                    .max(BigDecimal.ZERO)
+                    .setScale(2, RoundingMode.HALF_UP)
+                val rawPerKmDiscountTotal = distanceKm
+                    .multiply(discountPerKmAmount)
+                    .setScale(2, RoundingMode.HALF_UP)
+                discountAmountPerPassenger = rawPerKmDiscountTotal.min(baseFarePerPassenger)
+            }
+        }
+
+        val discountedFare = baseFarePerPassenger
+            .subtract(discountAmountPerPassenger)
             .max(BigDecimal.ZERO)
 
         val finalFarePerPassenger = applyRounding(discountedFare, input.roundingMethod)
@@ -66,12 +97,15 @@ object FareCalculatorEngine {
             destinationKm = input.destinationKm.setScale(2, RoundingMode.HALF_UP),
             distanceKm = distanceKm.setScale(2, RoundingMode.HALF_UP),
             ratePerKm = input.effectiveRatePerKm.setScale(2, RoundingMode.HALF_UP),
+            effectiveRatePerKmAfterDiscount = effectiveRateAfterDiscount,
             usesCustomRouteRate = input.usesCustomRouteRate,
             rawDistanceFare = rawDistanceFare,
             baseFarePerPassenger = baseFarePerPassenger,
             minimumFareApplied = minimumFareApplied,
             passengerCategoryName = input.passengerCategoryName,
+            discountType = input.discountType,
             discountPercent = input.discountPercent.setScale(2, RoundingMode.HALF_UP),
+            discountPerKmAmount = discountPerKmAmount.setScale(2, RoundingMode.HALF_UP),
             discountAmountPerPassenger = discountAmountPerPassenger,
             finalFarePerPassenger = finalFarePerPassenger,
             passengerCount = input.passengerCount,
@@ -84,6 +118,7 @@ object FareCalculatorEngine {
     fun applyRounding(amount: BigDecimal, method: RoundingMethod): BigDecimal {
         return when (method) {
             RoundingMethod.EXACT_CENTAVO -> amount.setScale(2, RoundingMode.HALF_UP)
+            // .50 to .99 rounds UP; .00 to .49 rounds DOWN
             RoundingMethod.NEAREST_PESO -> amount.setScale(0, RoundingMode.HALF_UP).setScale(2)
             RoundingMethod.CEIL_PESO -> amount.setScale(0, RoundingMode.CEILING).setScale(2)
             RoundingMethod.FLOOR_PESO -> amount.setScale(0, RoundingMode.FLOOR).setScale(2)

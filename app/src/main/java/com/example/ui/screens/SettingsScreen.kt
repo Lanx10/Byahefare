@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,18 +23,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,12 +66,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.local.PassengerCategoryEntity
 import com.example.data.local.RouteWithStops
+import com.example.domain.DiscountType
 import com.example.domain.MoneyFormatter
 import com.example.domain.RoundingMethod
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.MonoCodeSmall
 import com.example.ui.viewmodel.SettingsUiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -84,10 +94,19 @@ fun SettingsScreen(
         companyName: String,
         ticketPrefix: String,
         ticketFooter: String,
-        showBreakdownOnTicket: Boolean
+        showBreakdownOnTicket: Boolean,
+        githubRepoUrl: String
     ) -> Unit,
+    onFetchGitHubUpdate: (String) -> Unit,
     onUpdateRouteRate: (RouteWithStops, String?) -> Unit,
-    onSaveCategory: (editingId: Long?, name: String, discountText: String, isActive: Boolean, onSuccess: () -> Unit) -> Unit,
+    onSaveCategory: (
+        editingId: Long?,
+        name: String,
+        discountType: DiscountType,
+        discountValueText: String,
+        isActive: Boolean,
+        onSuccess: () -> Unit
+    ) -> Unit,
     onDeleteCategory: (PassengerCategoryEntity) -> Unit,
     onGenerateBackupJson: suspend () -> Result<String>,
     onBackupExported: (Boolean, String?) -> Unit,
@@ -120,6 +139,9 @@ fun SettingsScreen(
     var showBreakdown by remember(uiState.config) {
         mutableStateOf(uiState.config.showBreakdownOnTicket)
     }
+    var githubRepoInput by remember(uiState.config) {
+        mutableStateOf(uiState.config.githubRepoUrl)
+    }
 
     LaunchedEffect(uiState.config) {
         defaultRateText = uiState.config.defaultPesoPerKm.toPlainString()
@@ -129,6 +151,7 @@ fun SettingsScreen(
         ticketPrefix = uiState.config.ticketPrefix
         ticketFooter = uiState.config.ticketFooterMessage
         showBreakdown = uiState.config.showBreakdownOnTicket
+        githubRepoInput = uiState.config.githubRepoUrl
     }
 
     var roundingMenuExpanded by remember { mutableStateOf(false) }
@@ -136,7 +159,6 @@ fun SettingsScreen(
     var showCategoryEditor by remember { mutableStateOf(false) }
     var editingRouteRate by remember { mutableStateOf<RouteWithStops?>(null) }
 
-    // Storage Access Framework launchers (zero runtime storage permissions required!)
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
@@ -181,7 +203,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
-                        text = "Centralized fare rules, passenger discounts, ticket format, and offline backup",
+                        text = "Centralized fare rules, per-KM discounts, GitHub updates, and offline backup",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -328,7 +350,8 @@ fun SettingsScreen(
                                     companyName,
                                     ticketPrefix,
                                     ticketFooter,
-                                    showBreakdown
+                                    showBreakdown,
+                                    githubRepoInput
                                 )
                             },
                             modifier = Modifier
@@ -405,7 +428,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Passenger Discount Categories
+            // 3. Passenger Discount Categories (% or ₱/KM)
             item {
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -421,11 +444,18 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Passenger Discounts",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Passenger Discounts",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Configure by percentage (%) or peso per kilometer (₱/KM)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             OutlinedButton(
                                 onClick = {
                                     editingCategory = null
@@ -440,6 +470,12 @@ fun SettingsScreen(
 
                         uiState.categories.forEachIndexed { index, cat ->
                             if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            val desc = when (cat.discountType) {
+                                DiscountType.PERCENTAGE ->
+                                    "${MoneyFormatter.formatDecimalPlain(cat.discountPercent, 0)}% of base fare"
+                                DiscountType.PESO_PER_KM ->
+                                    "${MoneyFormatter.formatCurrency(cat.discountPerKm, uiState.config.currencySymbol)} / KM deduction"
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -452,8 +488,7 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "${MoneyFormatter.formatDecimalPlain(cat.discountPercent, 0)}% discount" +
-                                            if (!cat.isActive) " (Inactive)" else "",
+                                        text = desc + if (!cat.isActive) " (Inactive)" else "",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -487,7 +522,152 @@ fun SettingsScreen(
                 }
             }
 
-            // 4. Offline Local Backup & Restore
+            // 4. GitHub App Updates
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "App Updates (GitHub)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            StatusPill(
+                                label = "v${BuildConfig.VERSION_NAME}",
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Text(
+                            text = "Check your connected GitHub repository for the latest built APK release. Core ticketing works offline; internet is only used when you tap Check Update.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        OutlinedTextField(
+                            value = githubRepoInput,
+                            onValueChange = { githubRepoInput = it },
+                            label = { Text("GitHub Repository (owner/repo or URL)") },
+                            placeholder = { Text("e.g. username/byahefare") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_github_repo_input")
+                        )
+
+                        Button(
+                            onClick = { onFetchGitHubUpdate(githubRepoInput) },
+                            enabled = !uiState.isCheckingUpdate,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("fetch_github_update_button")
+                        ) {
+                            if (uiState.isCheckingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Checking GitHub...")
+                            } else {
+                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Fetch Latest Update from GitHub")
+                            }
+                        }
+
+                        uiState.updateStatusMessage?.let { status ->
+                            Text(
+                                text = status,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (uiState.latestUpdateInfo != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        }
+
+                        uiState.latestUpdateInfo?.let { info ->
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = info.releaseName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = info.latestTag,
+                                            style = MonoCodeSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    if (info.releaseNotes.isNotBlank()) {
+                                        Text(
+                                            text = info.releaseNotes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    val targetUrl = info.apkDownloadUrl ?: info.releasePageUrl
+                                    OutlinedButton(
+                                        onClick = {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
+                                            context.startActivity(intent)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("open_github_release_button")
+                                    ) {
+                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(if (info.apkDownloadUrl != null) "Download APK in Browser" else "Open GitHub Release")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Offline Local Backup & Restore
             item {
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -547,9 +727,10 @@ fun SettingsScreen(
     if (showCategoryEditor) {
         PassengerCategoryDialog(
             existing = editingCategory,
+            currencySymbol = uiState.config.currencySymbol,
             onDismiss = { showCategoryEditor = false },
-            onSave = { name, discountText, active ->
-                onSaveCategory(editingCategory?.categoryId, name, discountText, active) {
+            onSave = { name, discountType, valueText, active ->
+                onSaveCategory(editingCategory?.categoryId, name, discountType, valueText, active) {
                     showCategoryEditor = false
                 }
             }
@@ -585,12 +766,21 @@ fun SettingsScreen(
 @Composable
 private fun PassengerCategoryDialog(
     existing: PassengerCategoryEntity?,
+    currencySymbol: String,
     onDismiss: () -> Unit,
-    onSave: (name: String, discountText: String, isActive: Boolean) -> Unit
+    onSave: (name: String, discountType: DiscountType, discountValueText: String, isActive: Boolean) -> Unit
 ) {
     var name by remember(existing) { mutableStateOf(existing?.name ?: "") }
-    var discountText by remember(existing) {
-        mutableStateOf(existing?.discountPercent?.stripTrailingZeros()?.toPlainString() ?: "20")
+    var discountType by remember(existing) {
+        mutableStateOf(existing?.discountType ?: DiscountType.PERCENTAGE)
+    }
+    var valueText by remember(existing) {
+        mutableStateOf(
+            when (existing?.discountType) {
+                DiscountType.PESO_PER_KM -> existing.discountPerKm.stripTrailingZeros().toPlainString()
+                else -> existing?.discountPercent?.stripTrailingZeros()?.toPlainString() ?: "20"
+            }
+        )
     }
     var isActive by remember(existing) { mutableStateOf(existing?.isActive ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -608,10 +798,45 @@ private fun PassengerCategoryDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Text(
+                    text = "Discount Basis",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = discountType == DiscountType.PERCENTAGE,
+                        onClick = { discountType = DiscountType.PERCENTAGE; error = null },
+                        label = { Text("% of Fare") }
+                    )
+                    FilterChip(
+                        selected = discountType == DiscountType.PESO_PER_KM,
+                        onClick = { discountType = DiscountType.PESO_PER_KM; error = null },
+                        label = { Text("$currencySymbol / KM Off") }
+                    )
+                }
+
                 OutlinedTextField(
-                    value = discountText,
-                    onValueChange = { discountText = it; error = null },
-                    label = { Text("Discount Percentage (%)") },
+                    value = valueText,
+                    onValueChange = { valueText = it; error = null },
+                    label = {
+                        Text(
+                            if (discountType == DiscountType.PERCENTAGE) {
+                                "Discount Percentage (%)"
+                            } else {
+                                "Discount per Kilometer ($currencySymbol/KM)"
+                            }
+                        )
+                    },
+                    supportingText = {
+                        Text(
+                            if (discountType == DiscountType.PERCENTAGE) {
+                                "Also reduces effective ₱/KM rate proportionally"
+                            } else {
+                                "Deducted from route ₱/KM rate for every KM traveled"
+                            }
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -633,13 +858,15 @@ private fun PassengerCategoryDialog(
         },
         confirmButton = {
             Button(onClick = {
-                val pct = discountText.trim().toBigDecimalOrNull()
+                val amount = valueText.trim().toBigDecimalOrNull()
                 if (name.isBlank()) {
                     error = "Name is required."
-                } else if (pct == null || pct < java.math.BigDecimal.ZERO || pct > java.math.BigDecimal("100")) {
-                    error = "Discount must be between 0 and 100."
+                } else if (amount == null || amount < java.math.BigDecimal.ZERO) {
+                    error = "Enter a valid non-negative discount value."
+                } else if (discountType == DiscountType.PERCENTAGE && amount > java.math.BigDecimal("100")) {
+                    error = "Percentage discount must be between 0 and 100."
                 } else {
-                    onSave(name, discountText, isActive)
+                    onSave(name, discountType, valueText, isActive)
                 }
             }) {
                 Text("Save")

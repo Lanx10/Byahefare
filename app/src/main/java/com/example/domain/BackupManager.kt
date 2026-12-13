@@ -56,6 +56,7 @@ object BackupSerializer {
                 put("ticketPrefix", payload.fareConfig.ticketPrefix)
                 put("ticketFooterMessage", payload.fareConfig.ticketFooterMessage)
                 put("showBreakdownOnTicket", payload.fareConfig.showBreakdownOnTicket)
+                put("githubRepoUrl", payload.fareConfig.githubRepoUrl)
                 put("updatedAt", payload.fareConfig.updatedAt)
             })
 
@@ -65,6 +66,8 @@ object BackupSerializer {
                         put("categoryId", cat.categoryId)
                         put("name", cat.name)
                         put("discountPercent", cat.discountPercent.toPlainString())
+                        put("discountType", cat.discountType.name)
+                        put("discountPerKm", cat.discountPerKm.toPlainString())
                         put("isActive", cat.isActive)
                         put("isDefault", cat.isDefault)
                     })
@@ -167,6 +170,7 @@ object BackupSerializer {
                         put("roundingMethodSnapshot", t.roundingMethodSnapshot)
                         put("companyNameSnapshot", t.companyNameSnapshot)
                         put("footerSnapshot", t.footerSnapshot)
+                        put("discountSummarySnapshot", t.discountSummarySnapshot)
                         put("issuedAt", t.issuedAt)
                     })
                 }
@@ -217,6 +221,7 @@ object BackupSerializer {
                 ticketPrefix = cfgObj.optString("ticketPrefix", "BF"),
                 ticketFooterMessage = cfgObj.optString("ticketFooterMessage", ""),
                 showBreakdownOnTicket = cfgObj.optBoolean("showBreakdownOnTicket", true),
+                githubRepoUrl = cfgObj.optString("githubRepoUrl", ""),
                 updatedAt = cfgObj.optLong("updatedAt", System.currentTimeMillis())
             )
             require(fareConfig.defaultPesoPerKm > BigDecimal.ZERO) {
@@ -226,10 +231,16 @@ object BackupSerializer {
             val catArr = dataObj.getJSONArray("passengerCategories")
             val categories = (0 until catArr.length()).map { i ->
                 val obj = catArr.getJSONObject(i)
+                val dType = runCatching {
+                    DiscountType.valueOf(obj.optString("discountType", DiscountType.PERCENTAGE.name))
+                }.getOrDefault(DiscountType.PERCENTAGE)
+                val dPerKm = parsePositiveOrZeroDecimal(obj.optString("discountPerKm", "0"), "discountPerKm")
                 PassengerCategoryEntity(
                     categoryId = obj.getLong("categoryId"),
                     name = obj.getString("name").trim(),
                     discountPercent = parsePositiveOrZeroDecimal(obj.getString("discountPercent"), "discountPercent"),
+                    discountType = dType,
+                    discountPerKm = dPerKm,
                     isActive = obj.optBoolean("isActive", true),
                     isDefault = obj.optBoolean("isDefault", false)
                 )
@@ -357,6 +368,7 @@ object BackupSerializer {
                     roundingMethodSnapshot = obj.optString("roundingMethodSnapshot", RoundingMethod.EXACT_CENTAVO.name),
                     companyNameSnapshot = obj.optString("companyNameSnapshot", "ByaheFare Transit Lines"),
                     footerSnapshot = obj.optString("footerSnapshot", ""),
+                    discountSummarySnapshot = obj.optString("discountSummarySnapshot", ""),
                     issuedAt = obj.getLong("issuedAt")
                 )
             }

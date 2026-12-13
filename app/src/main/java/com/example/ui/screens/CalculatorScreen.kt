@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.RouteStopWithPlace
+import com.example.domain.DiscountType
 import com.example.domain.FareCalculationResult
 import com.example.domain.MoneyFormatter
 import com.example.ui.components.EmptyStateCard
@@ -357,15 +358,16 @@ private fun SelectionPanel(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     uiState.categories.forEach { cat ->
-                        val pctText = if (cat.discountPercent > BigDecimal.ZERO) {
-                            " (-${MoneyFormatter.formatDecimalPlain(cat.discountPercent, 0)}%)"
-                        } else {
-                            ""
+                        val suffix = when (cat.discountType) {
+                            DiscountType.PERCENTAGE ->
+                                if (cat.discountPercent > BigDecimal.ZERO) " (-${MoneyFormatter.formatDecimalPlain(cat.discountPercent, 0)}%)" else ""
+                            DiscountType.PESO_PER_KM ->
+                                if (cat.discountPerKm > BigDecimal.ZERO) " (-${MoneyFormatter.formatCurrency(cat.discountPerKm, uiState.config.currencySymbol)}/KM)" else ""
                         }
                         FilterChip(
                             selected = uiState.selectedCategory?.categoryId == cat.categoryId,
                             onClick = { onSelectCategory(cat.categoryId) },
-                            label = { Text("${cat.name}$pctText") },
+                            label = { Text("${cat.name}$suffix") },
                             modifier = Modifier.testTag("calc_category_${cat.categoryId}")
                         )
                     }
@@ -519,12 +521,24 @@ private fun FareBreakdownPanel(
                         label = if (result.usesCustomRouteRate) "Route Rate (Custom)" else "System Rate (Default)",
                         value = "${MoneyFormatter.formatCurrency(result.ratePerKm, symbol)} / KM"
                     )
+                    if (result.discountAmountPerPassenger > BigDecimal.ZERO) {
+                        BreakdownRow(
+                            label = "Discounted Rate / KM",
+                            value = "${MoneyFormatter.formatCurrency(result.effectiveRatePerKmAfterDiscount, symbol)} / KM"
+                        )
+                    }
                     BreakdownRow(
                         label = "Base Fare${if (result.minimumFareApplied) " (Min. Fare Applied)" else ""}",
                         value = MoneyFormatter.formatCurrency(result.baseFarePerPassenger, symbol)
                     )
+                    val discountLabel = when (result.discountType) {
+                        DiscountType.PERCENTAGE ->
+                            "Discount (${result.passengerCategoryName} ${MoneyFormatter.formatDecimalPlain(result.discountPercent, 0)}%)"
+                        DiscountType.PESO_PER_KM ->
+                            "Discount (${result.passengerCategoryName} -${MoneyFormatter.formatCurrency(result.discountPerKmAmount, symbol)}/KM)"
+                    }
                     BreakdownRow(
-                        label = "Discount (${result.passengerCategoryName} ${MoneyFormatter.formatDecimalPlain(result.discountPercent, 0)}%)",
+                        label = discountLabel,
                         value = if (result.discountAmountPerPassenger > BigDecimal.ZERO) {
                             "-${MoneyFormatter.formatCurrency(result.discountAmountPerPassenger, symbol)}"
                         } else {
@@ -548,7 +562,7 @@ private fun FareBreakdownPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                             Text(
                                 text = "TOTAL AMOUNT",
                                 style = MaterialTheme.typography.labelLarge,

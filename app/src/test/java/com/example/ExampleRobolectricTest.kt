@@ -51,12 +51,23 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `seeding populates sample routes and prevents deleting place in use`() = runTest {
+    fun `seeding populates sample routes and allows registering 00 km place while protecting in-use place`() = runTest {
         repository.ensureInitialized()
         val places = repository.allPlaces.first()
         val routes = repository.allRoutes.first()
         assertTrue(places.isNotEmpty())
         assertTrue(routes.any { it.route.routeName == "Pasay City – Lingayen" })
+
+        val saveZeroRes = repository.savePlace(
+            editingId = null,
+            placeName = "Origin Terminal Zero",
+            municipalityCity = "Manila",
+            province = "Metro Manila",
+            registeredKm = BigDecimal("00"),
+            description = "00 KM origin marker",
+            isActive = true
+        )
+        assertTrue(saveZeroRes.isSuccess)
 
         val dau = places.first { it.placeName == "Dau" }
         val deleteResult = repository.deletePlace(dau.placeId)

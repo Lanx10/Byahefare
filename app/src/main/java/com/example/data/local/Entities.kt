@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.Junction
 import androidx.room.PrimaryKey
 import androidx.room.Relation
+import com.example.domain.DiscountType
 import com.example.domain.RoundingMethod
 import java.math.BigDecimal
 
@@ -117,13 +118,14 @@ data class FareConfigEntity(
     @PrimaryKey val configId: Int = 1,
     val defaultPesoPerKm: BigDecimal = BigDecimal("1.50"),
     val minimumFare: BigDecimal = BigDecimal("15.00"),
-    val roundingMethod: RoundingMethod = RoundingMethod.EXACT_CENTAVO,
+    val roundingMethod: RoundingMethod = RoundingMethod.NEAREST_PESO,
     val currencyCode: String = "PHP",
     val currencySymbol: String = "₱",
     val companyName: String = "ByaheFare Transit Lines",
     val ticketPrefix: String = "BF",
     val ticketFooterMessage: String = "Please keep this ticket for inspection. Safe travels!",
     val showBreakdownOnTicket: Boolean = true,
+    val githubRepoUrl: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -135,6 +137,8 @@ data class PassengerCategoryEntity(
     @PrimaryKey(autoGenerate = true) val categoryId: Long = 0L,
     val name: String,
     val discountPercent: BigDecimal,
+    val discountType: DiscountType = DiscountType.PERCENTAGE,
+    val discountPerKm: BigDecimal = BigDecimal.ZERO,
     val isActive: Boolean = true,
     val isDefault: Boolean = false
 )
@@ -179,6 +183,7 @@ data class TicketEntity(
     val roundingMethodSnapshot: String,
     val companyNameSnapshot: String,
     val footerSnapshot: String,
+    val discountSummarySnapshot: String = "",
     val issuedAt: Long = System.currentTimeMillis()
 )
 

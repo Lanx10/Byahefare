@@ -2,11 +2,15 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.FareConfigEntity
 import com.example.data.local.PassengerCategoryEntity
 import com.example.data.local.RouteWithStops
 import com.example.data.repository.TransitRepository
 import com.example.domain.BackupPreview
+import com.example.domain.DiscountType
+import com.example.domain.GitHubUpdateChecker
+import com.example.domain.GitHubUpdateInfo
 import com.example.domain.RoundingMethod
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -21,6 +25,9 @@ data class SettingsUiState(
     val categories: List<PassengerCategoryEntity> = emptyList(),
     val routes: List<RouteWithStops> = emptyList(),
     val pendingRestorePreview: BackupPreview? = null,
+    val isCheckingUpdate: Boolean = false,
+    val latestUpdateInfo: GitHubUpdateInfo? = null,
+    val updateStatusMessage: String? = null,
     val message: String? = null,
     val errorMessage: String? = null
 )
@@ -28,22 +35,43 @@ data class SettingsUiState(
 class SettingsViewModel(private val repository: TransitRepository) : ViewModel() {
 
     private val pendingRestorePreview = MutableStateFlow<BackupPreview?>(null)
+    private val isCheckingUpdate = MutableStateFlow(false)
+    private val latestUpdateInfo = MutableStateFlow<GitHubUpdateInfo?>(null)
+    private val updateStatusMessage = MutableStateFlow<String?>(null)
     private val message = MutableStateFlow<String?>(null)
     private val errorMessage = MutableStateFlow<String?>(null)
+
+    private val updateFlow = combine(
+        isCheckingUpdate,
+        latestUpdateInfo,
+        updateStatusMessage
+    ) { checking, info, status ->
+        Triple(checking, info, status)
+    }
+
+    private val dialogFlow = combine(
+        pendingRestorePreview,
+        message,
+        errorMessage
+    ) { preview, msg, err ->
+        Triple(preview, msg, err)
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         repository.fareConfig,
         repository.passengerCategories,
         repository.allRoutes,
-        combine(pendingRestorePreview, message, errorMessage) { preview, msg, err ->
-            Triple(preview, msg, err)
-        }
-    ) { config, categories, routes, (preview, msg, err) ->
+        updateFlow,
+        dialogFlow
+    ) { config, categories, routes, (checking, updateInfo, updateStatus), (preview, msg, err) ->
         SettingsUiState(
             config = config,
             categories = categories,
             routes = routes,
             pendingRestorePreview = preview,
+            isCheckingUpdate = checking,
+            latestUpdateInfo = updateInfo,
+            updateStatusMessage = updateStatus,
             message = msg,
             errorMessage = err
         )
@@ -60,7 +88,8 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
         companyName: String,
         ticketPrefix: String,
         ticketFooter: String,
-        showBreakdownOnTicket: Boolean
+        showBreakdownOnTicket: Boolean,
+        githubRepoUrl: String
     ) {
         val defaultRate = defaultRateText.trim().toBigDecimalOrNull()
         val minFare = minimumFareText.trim().toBigDecimalOrNull()
@@ -81,13 +110,50 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
                     companyName = companyName,
                     ticketPrefix = ticketPrefix,
                     ticketFooterMessage = ticketFooter,
-                    showBreakdownOnTicket = showBreakdownOnTicket
+                    showBreakdownOnTicket = showBreakdownOnTicket,
+                    githubRepoUrl = githubRepoUrl
                 )
             ).onSuccess {
                 message.value = "Fare and ticket configuration saved."
             }.onFailure { ex ->
                 errorMessage.value = ex.message ?: "Failed to save configuration."
             }
+        }
+    }
+
+    fun fetchGitHubUpdate(repoInput: String) {
+        val cleaned = repoInput.trim()
+        if (cleaned.isEmpty()) {
+            errorMessage.value = "Enter your GitHub repository (e.g. username/byahefare) first."
+            return
+        }
+        viewModelScope.launch {
+            isCheckingUpdate.value = true
+            updateStatusMessage.value = null
+            // Save repo URL locally so the user doesn't have to retype it
+            val currentCfg = uiState.value.config
+            if (currentCfg.githubRepoUrl != cleaned) {
+                repository.saveFareConfig(currentCfg.copy(githubRepoUrl = cleaned))
+            }
+
+            GitHubUpdateChecker.fetchLatestRelease(
+                rawRepoInput = cleaned,
+                currentVersionName = BuildConfig.VERSION_NAME
+            ).onSuccess { info ->
+                latestUpdateInfo.value = info
+                updateStatusMessage.value = if (info.apkDownloadUrl != null) {
+                    "Latest release ${info.latestTag} found with APK ready."
+                } else {
+                    "Latest release ${info.latestTag} found on GitHub."
+                }
+                message.value = "Fetched latest update from GitHub (${info.latestTag})."
+            }.onFailure { ex ->
+                latestUpdateInfo.value = null
+                val errText = ex.message ?: "Unable to fetch GitHub release."
+                updateStatusMessage.value = errText
+                errorMessage.value = errText
+            }
+            isCheckingUpdate.value = false
         }
     }
 
@@ -132,24 +198,38 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
     fun savePassengerCategory(
         editingId: Long?,
         name: String,
-        discountText: String,
+        discountType: DiscountType,
+        discountValueText: String,
         isActive: Boolean,
         onSuccess: () -> Unit
     ) {
-        val discount = discountText.trim().toBigDecimalOrNull()
-        if (discount == null || discount < BigDecimal.ZERO || discount > BigDecimal("100")) {
-            errorMessage.value = "Discount percentage must be between 0 and 100."
+        val parsedValue = discountValueText.trim().toBigDecimalOrNull()
+        if (parsedValue == null || parsedValue < BigDecimal.ZERO) {
+            errorMessage.value = "Enter a valid non-negative discount amount."
             return
         }
+        if (discountType == DiscountType.PERCENTAGE && parsedValue > BigDecimal("100")) {
+            errorMessage.value = "Percentage discount must be between 0 and 100."
+            return
+        }
+
+        val pct = if (discountType == DiscountType.PERCENTAGE) parsedValue else BigDecimal.ZERO
+        val perKm = if (discountType == DiscountType.PESO_PER_KM) parsedValue else BigDecimal.ZERO
+
         viewModelScope.launch {
-            repository.savePassengerCategory(editingId, name, discount, isActive)
-                .onSuccess {
-                    message.value = "Passenger category saved."
-                    onSuccess()
-                }
-                .onFailure { ex ->
-                    errorMessage.value = ex.message ?: "Failed to save category."
-                }
+            repository.savePassengerCategory(
+                editingId = editingId,
+                name = name,
+                discountType = discountType,
+                discountPercent = pct,
+                discountPerKm = perKm,
+                isActive = isActive
+            ).onSuccess {
+                message.value = "Passenger category saved."
+                onSuccess()
+            }.onFailure { ex ->
+                errorMessage.value = ex.message ?: "Failed to save category."
+            }
         }
     }
 

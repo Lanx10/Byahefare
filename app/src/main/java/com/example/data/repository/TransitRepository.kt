@@ -16,7 +16,9 @@ import com.example.data.local.TicketEntity
 import com.example.domain.BackupPayload
 import com.example.domain.BackupPreview
 import com.example.domain.BackupSerializer
+import com.example.domain.DiscountType
 import com.example.domain.FareCalculationResult
+import com.example.domain.MoneyFormatter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.math.BigDecimal
@@ -303,6 +305,7 @@ class TransitRepository(private val database: AppDatabase) {
                 companyName = config.companyName.trim(),
                 ticketPrefix = config.ticketPrefix.trim().uppercase(Locale.US),
                 ticketFooterMessage = config.ticketFooterMessage.trim(),
+                githubRepoUrl = config.githubRepoUrl.trim(),
                 updatedAt = System.currentTimeMillis()
             )
         )
@@ -311,13 +314,18 @@ class TransitRepository(private val database: AppDatabase) {
     suspend fun savePassengerCategory(
         editingId: Long?,
         name: String,
+        discountType: DiscountType,
         discountPercent: BigDecimal,
+        discountPerKm: BigDecimal,
         isActive: Boolean
     ): Result<Unit> = runCatching {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "Category name is required." }
         require(discountPercent >= BigDecimal.ZERO && discountPercent <= BigDecimal("100")) {
             "Discount percentage must be between 0% and 100%."
+        }
+        require(discountPerKm >= BigDecimal.ZERO) {
+            "Discount per KM cannot be negative."
         }
         val duplicate = categoryDao.findByNameIgnoreCase(cleanName)
         if (duplicate != null && duplicate.categoryId != (editingId ?: -1L)) {
@@ -329,6 +337,8 @@ class TransitRepository(private val database: AppDatabase) {
                 PassengerCategoryEntity(
                     name = cleanName,
                     discountPercent = discountPercent,
+                    discountType = discountType,
+                    discountPerKm = discountPerKm,
                     isActive = isActive,
                     isDefault = false
                 )
@@ -340,6 +350,8 @@ class TransitRepository(private val database: AppDatabase) {
                 current.copy(
                     name = if (current.isDefault) current.name else cleanName,
                     discountPercent = discountPercent,
+                    discountType = discountType,
+                    discountPerKm = discountPerKm,
                     isActive = if (current.isDefault) true else isActive
                 )
             )
@@ -375,6 +387,13 @@ class TransitRepository(private val database: AppDatabase) {
                 candidateNumber = "$dayPrefix${seq.toString().padStart(4, '0')}"
             }
 
+            val discountSummary = when (calculation.discountType) {
+                DiscountType.PERCENTAGE ->
+                    "${MoneyFormatter.formatDecimalPlain(calculation.discountPercent, 0)}% (${MoneyFormatter.formatCurrency(calculation.effectiveRatePerKmAfterDiscount, config.currencySymbol)}/KM)"
+                DiscountType.PESO_PER_KM ->
+                    "-${MoneyFormatter.formatCurrency(calculation.discountPerKmAmount, config.currencySymbol)}/KM (${MoneyFormatter.formatCurrency(calculation.effectiveRatePerKmAfterDiscount, config.currencySymbol)}/KM)"
+            }
+
             val ticket = TicketEntity(
                 ticketNumber = candidateNumber,
                 routeId = calculation.routeId,
@@ -398,6 +417,7 @@ class TransitRepository(private val database: AppDatabase) {
                 roundingMethodSnapshot = calculation.roundingMethod.label,
                 companyNameSnapshot = config.companyName,
                 footerSnapshot = config.ticketFooterMessage,
+                discountSummarySnapshot = discountSummary,
                 issuedAt = now
             )
             val id = ticketDao.insertTicket(ticket)

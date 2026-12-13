@@ -348,6 +348,7 @@ fun ByaheFareApp() {
                             AppDestination.SETTINGS -> SettingsScreen(
                                 uiState = settingsState,
                                 onSaveFareConfig = settingsVm::saveFareConfig,
+                                onFetchGitHubUpdate = settingsVm::fetchGitHubUpdate,
                                 onUpdateRouteRate = settingsVm::updateRouteRateOverride,
                                 onSaveCategory = settingsVm::savePassengerCategory,
                                 onDeleteCategory = settingsVm::deletePassengerCategory,

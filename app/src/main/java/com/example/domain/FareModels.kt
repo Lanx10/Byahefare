@@ -6,9 +6,17 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
+enum class DiscountType(val label: String) {
+    PERCENTAGE("% of Base Fare"),
+    PESO_PER_KM("₱ per KM Deduction")
+}
+
 enum class RoundingMethod(val label: String, val description: String) {
+    NEAREST_PESO(
+        "Standard Peso (.50–.99 Up, .00–.49 Down)",
+        "Rounds .50–.99 centavos up and .00–.49 centavos down to whole Peso"
+    ),
     EXACT_CENTAVO("Exact Centavo (₱0.01)", "Standard 2-decimal Philippine Peso rounding"),
-    NEAREST_PESO("Nearest Peso (₱1.00)", "Round to nearest whole Peso (half-up)"),
     CEIL_PESO("Round Up Peso (₱1.00)", "Always round up to the next whole Peso"),
     FLOOR_PESO("Round Down Peso (₱1.00)", "Always round down to the lower whole Peso"),
     NEAREST_QUARTER("Nearest ₱0.25", "Round to the nearest 25 centavos")
@@ -30,7 +38,9 @@ data class FareCalculationInput(
     val minimumFare: BigDecimal,
     val roundingMethod: RoundingMethod,
     val passengerCategoryName: String,
-    val discountPercent: BigDecimal,
+    val discountType: DiscountType = DiscountType.PERCENTAGE,
+    val discountPercent: BigDecimal = BigDecimal.ZERO,
+    val discountPerKm: BigDecimal = BigDecimal.ZERO,
     val passengerCount: Int,
     val currencySymbol: String = "₱"
 )
@@ -45,12 +55,15 @@ sealed interface FareCalculationResult {
         val destinationKm: BigDecimal,
         val distanceKm: BigDecimal,
         val ratePerKm: BigDecimal,
+        val effectiveRatePerKmAfterDiscount: BigDecimal,
         val usesCustomRouteRate: Boolean,
         val rawDistanceFare: BigDecimal,
         val baseFarePerPassenger: BigDecimal,
         val minimumFareApplied: Boolean,
         val passengerCategoryName: String,
+        val discountType: DiscountType,
         val discountPercent: BigDecimal,
+        val discountPerKmAmount: BigDecimal,
         val discountAmountPerPassenger: BigDecimal,
         val finalFarePerPassenger: BigDecimal,
         val passengerCount: Int,
@@ -75,6 +88,9 @@ object MoneyFormatter {
     }
 
     fun formatKm(km: BigDecimal): String {
+        if (km.compareTo(BigDecimal.ZERO) == 0) {
+            return "00 KM"
+        }
         val stripped = km.stripTrailingZeros()
         val text = if (stripped.scale() <= 0) {
             stripped.setScale(0, RoundingMode.UNNECESSARY).toPlainString()

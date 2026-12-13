@@ -346,7 +346,13 @@ private fun PlaceEditorDialog(
     var city by remember(existing) { mutableStateOf(existing?.municipalityCity ?: "") }
     var province by remember(existing) { mutableStateOf(existing?.province ?: "") }
     var kmText by remember(existing) {
-        mutableStateOf(existing?.registeredKm?.stripTrailingZeros()?.toPlainString() ?: "0")
+        mutableStateOf(
+            when {
+                existing == null -> "00"
+                existing.registeredKm.compareTo(java.math.BigDecimal.ZERO) == 0 -> "00"
+                else -> existing.registeredKm.stripTrailingZeros().toPlainString()
+            }
+        )
     }
     var description by remember(existing) { mutableStateOf(existing?.description ?: "") }
     var isActive by remember(existing) { mutableStateOf(existing?.isActive ?: true) }
@@ -398,9 +404,10 @@ private fun PlaceEditorDialog(
                     value = kmText,
                     onValueChange = { kmText = it; localError = null },
                     label = { Text("Reference Kilometer (KM) *") },
+                    placeholder = { Text("00") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    supportingText = { Text("Default KM reference when added to a route") },
+                    supportingText = { Text("Enter 00 (or 0) for origin hubs, or distance in KM") },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("place_km_input")
