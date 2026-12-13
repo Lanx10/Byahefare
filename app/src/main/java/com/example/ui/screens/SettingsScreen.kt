@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Save
@@ -66,7 +67,9 @@ import com.example.BuildConfig
 import com.example.data.local.RouteWithStops
 import com.example.domain.MoneyFormatter
 import com.example.domain.RoundingMethod
+import com.example.ui.components.AppChangelogDialog
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.GitHubReleaseItemCard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.MonoCodeSmall
 import com.example.ui.viewmodel.SettingsUiState
@@ -161,6 +164,7 @@ fun SettingsScreen(
 
     var roundingMenuExpanded by remember { mutableStateOf(false) }
     var editingRouteRate by remember { mutableStateOf<RouteWithStops?>(null) }
+    var showChangelogDialog by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -567,35 +571,39 @@ fun SettingsScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                StatusPill(
-                                    label = "v${BuildConfig.VERSION_NAME}",
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            Text(
-                                text = "Check your connected GitHub repository for the latest built APK release.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            StatusPill(
+                                label = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
 
-                            OutlinedTextField(
-                                value = githubRepoInput,
-                                onValueChange = { githubRepoInput = it },
-                                label = { Text("GitHub Repository (owner/repo or URL)") },
-                                placeholder = { Text("e.g. username/byahefare") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_github_repo_input")
-                            )
+                        Text(
+                            text = "Fetch versioned APK releases and changelogs from your connected GitHub repository.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
 
+                        OutlinedTextField(
+                            value = githubRepoInput,
+                            onValueChange = { githubRepoInput = it },
+                            label = { Text("GitHub Repository (owner/repo or URL)") },
+                            placeholder = { Text("e.g. username/byahefare") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_github_repo_input")
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Button(
                                 onClick = { onFetchGitHubUpdate(githubRepoInput) },
                                 enabled = !uiState.isCheckingUpdate,
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .weight(1f)
                                     .testTag("fetch_github_update_button")
                             ) {
                                 if (uiState.isCheckingUpdate) {
@@ -605,82 +613,82 @@ fun SettingsScreen(
                                         color = MaterialTheme.colorScheme.onPrimary
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Checking GitHub...")
+                                    Text("Checking...")
                                 } else {
                                     Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Fetch Latest Update from GitHub")
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Fetch GitHub Releases")
                                 }
                             }
+                            OutlinedButton(
+                                onClick = { showChangelogDialog = true },
+                                modifier = Modifier.testTag("open_local_changelog_button")
+                            ) {
+                                Icon(Icons.Rounded.History, contentDescription = "View Changelog", modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Changelog")
+                            }
+                        }
 
-                            uiState.updateStatusMessage?.let { status ->
-                                Text(
-                                    text = status,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (uiState.latestUpdateInfo != null) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.error
-                                    }
+                        uiState.updateStatusMessage?.let { status ->
+                            Text(
+                                text = status,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (uiState.latestUpdateInfo != null) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.error
+                                }
+                            )
+                        }
+
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = Color.White,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = "Install tip: If Android shows \"package appears to be invalid\" when updating from an older v1.0 APK, export a JSON backup below, uninstall the old app, then install the new versioned APK (and check Samsung Settings → Security → Auto Blocker).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+
+                        uiState.latestUpdateInfo?.let { info ->
+                            val releasesToShow = info.releases.ifEmpty {
+                                listOf(
+                                    com.example.domain.GitHubReleaseEntry(
+                                        tagName = info.latestTag,
+                                        releaseName = info.releaseName,
+                                        publishedAt = info.publishedAt,
+                                        releaseNotes = info.releaseNotes,
+                                        releasePageUrl = info.releasePageUrl,
+                                        apkDownloadUrl = info.apkDownloadUrl,
+                                        apkFileName = info.apkFileName,
+                                        apkSizeBytes = info.apkSizeBytes,
+                                        isCurrent = false,
+                                        isNewer = info.isUpdateAvailable
+                                    )
                                 )
                             }
-
-                            uiState.latestUpdateInfo?.let { info ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = info.releaseName,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Text(
-                                                text = info.latestTag,
-                                                style = MonoCodeSmall,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                        if (info.releaseNotes.isNotBlank()) {
-                                            Text(
-                                                text = info.releaseNotes,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        val targetUrl = info.apkDownloadUrl ?: info.releasePageUrl
-                                        OutlinedButton(
-                                            onClick = {
-                                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl))
-                                                context.startActivity(intent)
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("open_github_release_button")
-                                        ) {
-                                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(if (info.apkDownloadUrl != null) "Download APK in Browser" else "Open GitHub Release")
-                                        }
-                                    }
+                            Text(
+                                text = "GitHub Version History (${releasesToShow.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.testTag("github_release_history_list")
+                            ) {
+                                releasesToShow.forEach { releaseEntry ->
+                                    GitHubReleaseItemCard(entry = releaseEntry)
                                 }
                             }
                         }
                     }
                 }
+            }
 
                 // 4. Offline Local Backup & Restore
                 item {
@@ -790,6 +798,14 @@ fun SettingsScreen(
             isDestructive = true,
             onConfirm = onConfirmRestoreBackup,
             onDismiss = onCancelRestorePreview
+        )
+    }
+
+    if (showChangelogDialog) {
+        AppChangelogDialog(
+            currentVersion = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            onDismiss = { showChangelogDialog = false }
         )
     }
 }

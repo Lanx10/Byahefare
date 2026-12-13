@@ -154,12 +154,16 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
                 currentVersionName = BuildConfig.VERSION_NAME
             ).onSuccess { info ->
                 latestUpdateInfo.value = info
-                updateStatusMessage.value = if (info.apkDownloadUrl != null) {
-                    "Latest release ${info.latestTag} found with APK ready."
-                } else {
-                    "Latest release ${info.latestTag} found on GitHub."
+                val versionsCount = info.releases.size.coerceAtLeast(1)
+                updateStatusMessage.value = when {
+                    info.isUpdateAvailable && info.apkDownloadUrl != null ->
+                        "Update ${info.latestTag} available ($versionsCount release(s) loaded)."
+                    info.isUpdateAvailable ->
+                        "Release ${info.latestTag} found on GitHub ($versionsCount release(s) loaded)."
+                    else ->
+                        "You are on the latest version v${BuildConfig.VERSION_NAME} ($versionsCount release(s) loaded)."
                 }
-                message.value = "Fetched latest update from GitHub (${info.latestTag})."
+                message.value = "Fetched ${info.releases.size.coerceAtLeast(1)} release(s) from GitHub (latest ${info.latestTag})."
             }.onFailure { ex ->
                 latestUpdateInfo.value = null
                 val errText = ex.message ?: "Unable to fetch GitHub release."

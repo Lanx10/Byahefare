@@ -334,6 +334,16 @@ class ExampleRobolectricTest {
         val restoredTicket = repository.allTickets.first().first { it.ticketNumber == expressTicket.ticketNumber }
         assertTrue(restoredTicket.isExpress)
     }
+
+    @Test
+    fun `github version comparison detects newer releases accurately`() {
+        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.7.0", "v1.7.1"))
+        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.7.5", "v1.8.0"))
+        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.7.5", "v1.7.5"))
+        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.7.5", "v1.7.4"))
+        assertEquals("1.7.0", BuildConfig.VERSION_NAME)
+        assertEquals(8, BuildConfig.VERSION_CODE)
+    }
 }
 
 

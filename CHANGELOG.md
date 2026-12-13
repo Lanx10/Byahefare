@@ -1,0 +1,34 @@
+# ByaheFare Changelog
+
+All notable updates and APK releases for **ByaheFare** are documented here so every GitHub version is easy to identify.
+
+---
+
+## v1.7.0 — Versioned Releases, Changelog & Install Verification
+- **Unique Versioned APKs**: Every GitHub build now increments `versionCode` and `versionName` and publishes its own tagged GitHub Release (`ByaheFare-v1.7.<run>.apk`) instead of overwriting `latest-apk`, preventing browser cache/partial-download corruption (`package appears to be invalid`).
+- **APK Integrity Verification in CI**: Added `unzip -t`, `zipalign -c`, and `apksigner verify` checks before publishing any APK release.
+- **In-App GitHub Release Changelog**: Settings → App Updates now displays version history and release notes from GitHub alongside direct APK download links and upgrade troubleshooting tips.
+
+## v1.6.0 — Express Registered KM & Top-Right Ticket Notification
+- **Express Registered KM**: Added an optional Express Registered KM field in Add/Edit Place and an **Express ON/OFF** toggle in the Fare Calculator.
+- **Top-Right Sliding Notification**: Replaced the Issue Ticket pop-up dialog with a non-blocking pure-white sliding notification at the top-right corner (`Ticket is recorded`).
+
+## v1.5.0 — Unified Poppins Typography
+- Bundled local **Poppins** font (`poppins.ttf`) across all display, heading, body, and numeric styles.
+
+## v1.4.0 — Minimum KM & Minimum Fare Rules
+- Configured default **Minimum Fare of ₱60.00 up to 21 KM**, with **₱2.78/KM** Regular and **₱2.22/KM** Discounted rates above 21 KM.
+
+## v1.3.0 — Trip Grouping & Trip History
+- Added Trip management (`+ New Trip`, active Trip selector) in the Calculator and converted Ticket History into **Trip History** showing each trip's **Total Gross** and all grouped tickets.
+
+## v1.2.0 — Large Fare Calculator & Bright High-Contrast UI
+- Simplified Calculator to highlight **From**, **To**, Registered KM, and **Fare** in large text.
+- Removed Municipality/Province fields from Add Place and enforced bright pure-white popups and dropdowns for maximum visibility.
+
+## v1.1.0 — GitHub Update Checker, 00 KM & Rounding Rules
+- Added Settings → Fetch Latest Update from GitHub button.
+- Allowed `00` KM origin place registration, peso-per-KM discount pricing, and `.50–.99` round up / `.01–.49` round down fare rounding.
+
+## v1.0.0 — Initial Offline Release
+- Launched offline-first Route Fare Calculator, Places & Routes management, Route Groups, Local JSON Backup & Restore, and Bus Ticketing (`byahefare_offline.db`).

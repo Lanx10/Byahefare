@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.byahefare.rkmpqt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode = providers.gradleProperty("APP_VERSION_CODE").orNull?.toIntOrNull()
+    val ciVersionName = providers.gradleProperty("APP_VERSION_NAME").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    versionCode = ciVersionCode ?: 8
+    versionName = ciVersionName ?: "1.7.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

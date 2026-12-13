@@ -2,6 +2,7 @@ name: Build Android APK
 
 on:
   push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +15,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -34,6 +37,7 @@ jobs:
         run: |
           if [ -f debug.keystore.base64 ] && base64 -d debug.keystore.base64 > debug.keystore 2>/dev/null; then
             echo "Decoded debug.keystore from debug.keystore.base64"
+            keytool -list -keystore debug.keystore -storepass android >/dev/null
           else
             rm -f debug.keystore
             keytool -genkeypair -v -keystore debug.keystore \
@@ -42,26 +46,84 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Compute version and changelog notes
+        id: meta
+        run: |
+          BASE_VER=$(grep -m1 -E '^## v[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md | sed -E 's/^## v([0-9]+\.[0-9]+\.[0-9]+).*/\1/' || true)
+          if [ -z "$BASE_VER" ]; then
+            BASE_VER="1.7.0"
+          fi
+          MAJOR_MINOR=$(echo "$BASE_VER" | awk -F. '{print $1 "." $2}')
+          VERSION_NAME="${MAJOR_MINOR}.${{ github.run_number }}"
+          VERSION_CODE="$((100 + ${{ github.run_number }}))"
+          TAG_NAME="v${VERSION_NAME}"
+          APK_FILENAME="ByaheFare-${TAG_NAME}.apk"
+
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_filename=$APK_FILENAME" >> "$GITHUB_OUTPUT"
+          echo "base_ver=$BASE_VER" >> "$GITHUB_OUTPUT"
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug
+      - name: Build Versioned Debug APK
+        run: |
+          ./gradlew :app:assembleDebug \
+            -PAPP_VERSION_NAME="${{ steps.meta.outputs.version_name }}" \
+            -PAPP_VERSION_CODE="${{ steps.meta.outputs.version_code }}"
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk ByaheFare-debug.apk
+      - name: Verify APK integrity, alignment, and signature
+        id: verify
+        run: |
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          APK_OUT="${{ steps.meta.outputs.apk_filename }}"
+          cp "$APK_SRC" "$APK_OUT"
+
+          unzip -t "$APK_OUT" >/dev/null
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BUILD_TOOLS" ]; then
+            "$BUILD_TOOLS/zipalign" -c -p 4 "$APK_OUT" >/dev/null
+            "$BUILD_TOOLS/apksigner" verify --verbose "$APK_OUT"
+          fi
+
+          APK_SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
+          APK_SIZE_BYTES=$(wc -c < "$APK_OUT" | tr -d ' ')
+          echo "sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$APK_SIZE_BYTES" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare GitHub Release changelog
+        run: |
+          {
+            echo "## ByaheFare ${{ steps.meta.outputs.tag_name }} (Build ${{ steps.meta.outputs.version_code }})"
+            echo ""
+            if [ -f CHANGELOG.md ]; then
+              awk '/^## v/{count++} count==1{print}' CHANGELOG.md
+              echo ""
+            fi
+            echo "### Recent Commits"
+            git log -n 5 --pretty=format:"- %s (%h)" || true
+            echo ""
+            echo ""
+            echo "### APK Verification"
+            echo "- File: \`${{ steps.meta.outputs.apk_filename }}\`"
+            echo "- SHA-256: \`${{ steps.verify.outputs.sha256 }}\`"
+            echo "- Install note: If upgrading from an older v1.0 build and Android says *package appears to be invalid*, export a JSON backup in Settings first, uninstall the old app, then install this APK."
+          } > release_notes.md
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ByaheFare-debug-apk
-          path: ByaheFare-debug.apk
+          name: ${{ steps.meta.outputs.apk_filename }}
+          path: ${{ steps.meta.outputs.apk_filename }}
 
-      - name: Publish to GitHub Releases
+      - name: Publish Versioned GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest-apk
-          name: ByaheFare Latest APK
-          body: Automatically built debug APK for offline installation on Android.
-          files: ByaheFare-debug.apk
+          tag_name: ${{ steps.meta.outputs.tag_name }}
+          name: ByaheFare ${{ steps.meta.outputs.tag_name }}
+          body_path: release_notes.md
+          files: ${{ steps.meta.outputs.apk_filename }}
+          make_latest: true
           overwrite_files: true
