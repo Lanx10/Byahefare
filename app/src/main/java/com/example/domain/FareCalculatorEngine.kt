@@ -5,7 +5,6 @@ import java.math.RoundingMode
 
 object FareCalculatorEngine {
 
-    private val ONE_HUNDRED = BigDecimal("100")
     private val QUARTER = BigDecimal("0.25")
 
     fun calculate(input: FareCalculationInput): FareCalculationResult {
@@ -31,9 +30,6 @@ object FareCalculatorEngine {
         if (input.minimumFare < BigDecimal.ZERO) {
             return FareCalculationResult.Invalid("Minimum fare cannot be negative.")
         }
-        if (input.discountPercent < BigDecimal.ZERO || input.discountPercent > ONE_HUNDRED) {
-            return FareCalculationResult.Invalid("Discount percentage must be between 0% and 100%.")
-        }
         if (input.discountPerKm < BigDecimal.ZERO) {
             return FareCalculationResult.Invalid("Discount per KM cannot be negative.")
         }
@@ -46,35 +42,24 @@ object FareCalculatorEngine {
         val minimumFareApplied = rawDistanceFare < minimumFareNormalized
         val baseFarePerPassenger = if (minimumFareApplied) minimumFareNormalized else rawDistanceFare
 
-        val effectiveRateAfterDiscount: BigDecimal
-        val discountPerKmAmount: BigDecimal
-        val discountAmountPerPassenger: BigDecimal
+        val appliedDiscountPerKm = if (input.isDiscountApplied) {
+            input.discountPerKm.min(input.effectiveRatePerKm)
+        } else {
+            BigDecimal.ZERO
+        }
 
-        when (input.discountType) {
-            DiscountType.PERCENTAGE -> {
-                discountPerKmAmount = input.effectiveRatePerKm
-                    .multiply(input.discountPercent)
-                    .divide(ONE_HUNDRED, 4, RoundingMode.HALF_UP)
-                effectiveRateAfterDiscount = input.effectiveRatePerKm
-                    .subtract(discountPerKmAmount)
-                    .max(BigDecimal.ZERO)
-                    .setScale(2, RoundingMode.HALF_UP)
-                discountAmountPerPassenger = baseFarePerPassenger
-                    .multiply(input.discountPercent)
-                    .divide(ONE_HUNDRED, 2, RoundingMode.HALF_UP)
-            }
+        val effectiveRateAfterDiscount = input.effectiveRatePerKm
+            .subtract(appliedDiscountPerKm)
+            .max(BigDecimal.ZERO)
+            .setScale(2, RoundingMode.HALF_UP)
 
-            DiscountType.PESO_PER_KM -> {
-                discountPerKmAmount = input.discountPerKm.min(input.effectiveRatePerKm)
-                effectiveRateAfterDiscount = input.effectiveRatePerKm
-                    .subtract(discountPerKmAmount)
-                    .max(BigDecimal.ZERO)
-                    .setScale(2, RoundingMode.HALF_UP)
-                val rawPerKmDiscountTotal = distanceKm
-                    .multiply(discountPerKmAmount)
-                    .setScale(2, RoundingMode.HALF_UP)
-                discountAmountPerPassenger = rawPerKmDiscountTotal.min(baseFarePerPassenger)
-            }
+        val discountAmountPerPassenger = if (input.isDiscountApplied && appliedDiscountPerKm > BigDecimal.ZERO) {
+            distanceKm
+                .multiply(appliedDiscountPerKm)
+                .setScale(2, RoundingMode.HALF_UP)
+                .min(baseFarePerPassenger)
+        } else {
+            BigDecimal.ZERO.setScale(2)
         }
 
         val discountedFare = baseFarePerPassenger
@@ -102,10 +87,9 @@ object FareCalculatorEngine {
             rawDistanceFare = rawDistanceFare,
             baseFarePerPassenger = baseFarePerPassenger,
             minimumFareApplied = minimumFareApplied,
-            passengerCategoryName = input.passengerCategoryName,
-            discountType = input.discountType,
-            discountPercent = input.discountPercent.setScale(2, RoundingMode.HALF_UP),
-            discountPerKmAmount = discountPerKmAmount.setScale(2, RoundingMode.HALF_UP),
+            passengerCategoryName = if (input.isDiscountApplied) "Discounted" else "Regular",
+            isDiscountApplied = input.isDiscountApplied,
+            discountPerKmAmount = appliedDiscountPerKm.setScale(2, RoundingMode.HALF_UP),
             discountAmountPerPassenger = discountAmountPerPassenger,
             finalFarePerPassenger = finalFarePerPassenger,
             passengerCount = input.passengerCount,

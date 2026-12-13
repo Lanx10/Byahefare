@@ -96,7 +96,8 @@ class ExampleRobolectricTest {
                 minimumFare = BigDecimal("15.00"),
                 roundingMethod = RoundingMethod.EXACT_CENTAVO,
                 passengerCategoryName = "Regular",
-                discountPercent = BigDecimal("0.00"),
+                isDiscountApplied = false,
+                discountPerKm = BigDecimal("0.30"),
                 passengerCount = 2
             )
         ) as FareCalculationResult.Valid
@@ -132,4 +133,45 @@ class ExampleRobolectricTest {
         assertTrue(restoredRoutes.none { it.route.routeName == "Temp Route" })
         assertEquals(1, repository.allTickets.first().size)
     }
+
+    @Test
+    fun `single peso per km discount config persists and calculates discounted ticket`() = runTest {
+        repository.ensureInitialized()
+        val initialCfg = repository.fareConfig.first()
+        val updatedCfg = initialCfg.copy(discountPerKm = BigDecimal("0.40"))
+        repository.saveFareConfig(updatedCfg).getOrThrow()
+
+        val persisted = repository.fareConfig.first()
+        assertEquals(BigDecimal("0.40"), persisted.discountPerKm)
+
+        val calc = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = 1L,
+                routeName = "Pasay City – Lingayen",
+                originPlaceId = 3L,
+                originName = "Dau",
+                originSequence = 2,
+                originKm = BigDecimal("90.00"),
+                destinationPlaceId = 6L,
+                destinationName = "Lingayen",
+                destinationSequence = 5,
+                destinationKm = BigDecimal("220.00"),
+                effectiveRatePerKm = BigDecimal("1.50"),
+                usesCustomRouteRate = false,
+                minimumFare = persisted.minimumFare,
+                roundingMethod = persisted.roundingMethod,
+                passengerCategoryName = "Discounted",
+                isDiscountApplied = true,
+                discountPerKm = persisted.discountPerKm,
+                passengerCount = 1
+            )
+        ) as FareCalculationResult.Valid
+
+        // 130 KM * (1.50 - 0.40) = 143.00
+        assertEquals(BigDecimal("143.00"), calc.totalAmount)
+        val ticket = repository.issueTicket(calc, 3L, 6L, persisted).getOrThrow()
+        assertEquals("Discounted", ticket.passengerCategoryName)
+        assertTrue(ticket.discountSummarySnapshot.contains("0.40/KM"))
+    }
 }
+

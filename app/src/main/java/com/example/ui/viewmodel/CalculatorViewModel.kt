@@ -3,7 +3,6 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.FareConfigEntity
-import com.example.data.local.PassengerCategoryEntity
 import com.example.data.local.RouteStopWithPlace
 import com.example.data.local.RouteWithStops
 import com.example.data.local.TicketEntity
@@ -20,12 +19,11 @@ import kotlinx.coroutines.launch
 
 data class CalculatorUiState(
     val activeRoutes: List<RouteWithStops> = emptyList(),
-    val categories: List<PassengerCategoryEntity> = emptyList(),
     val config: FareConfigEntity = FareConfigEntity(),
     val selectedRoute: RouteWithStops? = null,
     val selectedOriginStop: RouteStopWithPlace? = null,
     val selectedDestinationStop: RouteStopWithPlace? = null,
-    val selectedCategory: PassengerCategoryEntity? = null,
+    val isDiscountApplied: Boolean = false,
     val passengerCount: Int = 1,
     val calculationResult: FareCalculationResult? = null,
     val tickets: List<TicketEntity> = emptyList(),
@@ -40,7 +38,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
     private val selectedRouteId = MutableStateFlow<Long?>(null)
     private val selectedOriginStopId = MutableStateFlow<Long?>(null)
     private val selectedDestinationStopId = MutableStateFlow<Long?>(null)
-    private val selectedCategoryId = MutableStateFlow<Long?>(null)
+    private val isDiscountApplied = MutableStateFlow(false)
     private val passengerCount = MutableStateFlow(1)
     private val ticketSearchQuery = MutableStateFlow("")
     private val lastIssuedTicket = MutableStateFlow<TicketEntity?>(null)
@@ -51,10 +49,10 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         selectedRouteId,
         selectedOriginStopId,
         selectedDestinationStopId,
-        selectedCategoryId,
+        isDiscountApplied,
         passengerCount
-    ) { rId, oId, dId, cId, count ->
-        SelectionState(rId, oId, dId, cId, count)
+    ) { rId, oId, dId, discounted, count ->
+        SelectionState(rId, oId, dId, discounted, count)
     }
 
     private val feedbackFlow = combine(
@@ -68,11 +66,11 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
 
     val uiState: StateFlow<CalculatorUiState> = combine(
         repository.activeRoutes,
-        repository.activePassengerCategories,
         repository.fareConfig,
         repository.allTickets,
-        combine(selectionFlow, feedbackFlow) { sel, fb -> sel to fb }
-    ) { routes, categories, config, allTickets, (sel, fb) ->
+        selectionFlow,
+        feedbackFlow
+    ) { routes, config, allTickets, sel, fb ->
         val route = routes.firstOrNull { it.route.routeId == sel.routeId } ?: routes.firstOrNull()
         val orderedStops = route?.orderedStops ?: emptyList()
 
@@ -89,10 +87,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             ?: orderedStops.firstOrNull { it.stop.stopId == sel.destinationStopId }
             ?: validDestinations.lastOrNull()
 
-        val category = categories.firstOrNull { it.categoryId == sel.categoryId }
-            ?: categories.firstOrNull()
-
-        val calcResult = if (route != null && originStop != null && destinationStop != null && category != null) {
+        val calcResult = if (route != null && originStop != null && destinationStop != null) {
             val effectiveRate = route.route.pesoPerKmRate ?: config.defaultPesoPerKm
             FareCalculatorEngine.calculate(
                 FareCalculationInput(
@@ -110,10 +105,9 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                     usesCustomRouteRate = route.route.pesoPerKmRate != null,
                     minimumFare = config.minimumFare,
                     roundingMethod = config.roundingMethod,
-                    passengerCategoryName = category.name,
-                    discountType = category.discountType,
-                    discountPercent = category.discountPercent,
-                    discountPerKm = category.discountPerKm,
+                    passengerCategoryName = if (sel.isDiscountApplied) "Discounted" else "Regular",
+                    isDiscountApplied = sel.isDiscountApplied,
+                    discountPerKm = config.discountPerKm,
                     passengerCount = sel.passengerCount,
                     currencySymbol = config.currencySymbol
                 )
@@ -121,7 +115,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         } else if (route == null) {
             FareCalculationResult.Invalid("No active routes available. Activate or create a route first.")
         } else {
-            FareCalculationResult.Invalid("Select valid origin and destination stops.")
+            FareCalculationResult.Invalid("Select valid From and To stops.")
         }
 
         val tq = fb.ticketQuery.trim().lowercase()
@@ -136,12 +130,11 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
 
         CalculatorUiState(
             activeRoutes = routes,
-            categories = categories,
             config = config,
             selectedRoute = route,
             selectedOriginStop = originStop,
             selectedDestinationStop = destinationStop,
-            selectedCategory = category,
+            isDiscountApplied = sel.isDiscountApplied,
             passengerCount = sel.passengerCount,
             calculationResult = calcResult,
             tickets = filteredTickets,
@@ -177,8 +170,8 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         selectedDestinationStopId.value = stopId
     }
 
-    fun selectCategory(categoryId: Long) {
-        selectedCategoryId.value = categoryId
+    fun setDiscountApplied(applied: Boolean) {
+        isDiscountApplied.value = applied
     }
 
     fun setPassengerCount(count: Int) {
@@ -242,7 +235,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         val routeId: Long?,
         val originStopId: Long?,
         val destinationStopId: Long?,
-        val categoryId: Long?,
+        val isDiscountApplied: Boolean,
         val passengerCount: Int
     )
 

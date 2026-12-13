@@ -1,6 +1,5 @@
 package com.example
 
-import com.example.domain.DiscountType
 import com.example.domain.FareCalculationInput
 import com.example.domain.FareCalculationResult
 import com.example.domain.FareCalculatorEngine
@@ -22,9 +21,8 @@ class FareCalculatorEngineTest {
         destSeq: Int = 5,
         rate: String = "1.50",
         minFare: String = "15.00",
-        discountType: DiscountType = DiscountType.PERCENTAGE,
-        discountPct: String = "0.00",
-        discountPerKm: String = "0.00",
+        isDiscountApplied: Boolean = false,
+        discountPerKm: String = "0.30",
         passengers: Int = 1,
         rounding: RoundingMethod = RoundingMethod.NEAREST_PESO
     ) = FareCalculationInput(
@@ -42,9 +40,8 @@ class FareCalculatorEngineTest {
         usesCustomRouteRate = false,
         minimumFare = BigDecimal(minFare),
         roundingMethod = rounding,
-        passengerCategoryName = if (discountPct == "0.00" && discountPerKm == "0.00") "Regular" else "Discounted",
-        discountType = discountType,
-        discountPercent = BigDecimal(discountPct),
+        passengerCategoryName = if (isDiscountApplied) "Discounted" else "Regular",
+        isDiscountApplied = isDiscountApplied,
         discountPerKm = BigDecimal(discountPerKm),
         passengerCount = passengers
     )
@@ -60,22 +57,10 @@ class FareCalculatorEngineTest {
     }
 
     @Test
-    fun `student or senior 20 percent discount and multiple passengers`() {
-        val result = FareCalculatorEngine.calculate(
-            baseInput(discountPct = "20.00", passengers = 3)
-        ) as FareCalculationResult.Valid
-        assertEquals(BigDecimal("195.00"), result.baseFarePerPassenger)
-        assertEquals(BigDecimal("39.00"), result.discountAmountPerPassenger)
-        assertEquals(BigDecimal("1.20"), result.effectiveRatePerKmAfterDiscount)
-        assertEquals(BigDecimal("156.00"), result.finalFarePerPassenger)
-        assertEquals(BigDecimal("468.00"), result.totalAmount)
-    }
-
-    @Test
-    fun `peso per km discount reduces fare per km accurately`() {
+    fun `single peso per km discount reduces fare per km accurately`() {
         val result = FareCalculatorEngine.calculate(
             baseInput(
-                discountType = DiscountType.PESO_PER_KM,
+                isDiscountApplied = true,
                 discountPerKm = "0.30",
                 passengers = 2
             )
@@ -84,6 +69,20 @@ class FareCalculatorEngineTest {
         assertEquals(BigDecimal("39.00"), result.discountAmountPerPassenger)
         assertEquals(BigDecimal("156.00"), result.finalFarePerPassenger)
         assertEquals(BigDecimal("312.00"), result.totalAmount)
+    }
+
+    @Test
+    fun `discount toggle off ignores configured discount per km`() {
+        val result = FareCalculatorEngine.calculate(
+            baseInput(
+                isDiscountApplied = false,
+                discountPerKm = "0.30",
+                passengers = 1
+            )
+        ) as FareCalculationResult.Valid
+        assertEquals(BigDecimal("1.50"), result.effectiveRatePerKmAfterDiscount)
+        assertEquals(BigDecimal("0.00"), result.discountAmountPerPassenger)
+        assertEquals(BigDecimal("195.00"), result.totalAmount)
     }
 
     @Test
@@ -136,3 +135,4 @@ class FareCalculatorEngineTest {
         assertTrue(result is FareCalculationResult.Invalid)
     }
 }
+

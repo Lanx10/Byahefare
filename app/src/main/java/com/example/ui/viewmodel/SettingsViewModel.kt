@@ -4,11 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.data.local.FareConfigEntity
-import com.example.data.local.PassengerCategoryEntity
 import com.example.data.local.RouteWithStops
 import com.example.data.repository.TransitRepository
 import com.example.domain.BackupPreview
-import com.example.domain.DiscountType
 import com.example.domain.GitHubUpdateChecker
 import com.example.domain.GitHubUpdateInfo
 import com.example.domain.RoundingMethod
@@ -22,7 +20,6 @@ import java.math.BigDecimal
 
 data class SettingsUiState(
     val config: FareConfigEntity = FareConfigEntity(),
-    val categories: List<PassengerCategoryEntity> = emptyList(),
     val routes: List<RouteWithStops> = emptyList(),
     val pendingRestorePreview: BackupPreview? = null,
     val isCheckingUpdate: Boolean = false,
@@ -59,14 +56,12 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
 
     val uiState: StateFlow<SettingsUiState> = combine(
         repository.fareConfig,
-        repository.passengerCategories,
         repository.allRoutes,
         updateFlow,
         dialogFlow
-    ) { config, categories, routes, (checking, updateInfo, updateStatus), (preview, msg, err) ->
+    ) { config, routes, (checking, updateInfo, updateStatus), (preview, msg, err) ->
         SettingsUiState(
             config = config,
-            categories = categories,
             routes = routes,
             pendingRestorePreview = preview,
             isCheckingUpdate = checking,
@@ -83,6 +78,7 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
 
     fun saveFareConfig(
         defaultRateText: String,
+        discountPerKmText: String,
         minimumFareText: String,
         roundingMethod: RoundingMethod,
         companyName: String,
@@ -92,9 +88,14 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
         githubRepoUrl: String
     ) {
         val defaultRate = defaultRateText.trim().toBigDecimalOrNull()
+        val discountPerKm = discountPerKmText.trim().toBigDecimalOrNull()
         val minFare = minimumFareText.trim().toBigDecimalOrNull()
         if (defaultRate == null || defaultRate <= BigDecimal.ZERO) {
             errorMessage.value = "Default ₱/KM rate must be a valid number greater than 0."
+            return
+        }
+        if (discountPerKm == null || discountPerKm < BigDecimal.ZERO) {
+            errorMessage.value = "Discount per KM must be 0 or greater."
             return
         }
         if (minFare == null || minFare < BigDecimal.ZERO) {
@@ -105,6 +106,7 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
             repository.saveFareConfig(
                 uiState.value.config.copy(
                     defaultPesoPerKm = defaultRate,
+                    discountPerKm = discountPerKm,
                     minimumFare = minFare,
                     roundingMethod = roundingMethod,
                     companyName = companyName,
@@ -114,7 +116,7 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
                     githubRepoUrl = githubRepoUrl
                 )
             ).onSuccess {
-                message.value = "Fare and ticket configuration saved."
+                message.value = "Fare and discount settings saved."
             }.onFailure { ex ->
                 errorMessage.value = ex.message ?: "Failed to save configuration."
             }
@@ -130,7 +132,6 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
         viewModelScope.launch {
             isCheckingUpdate.value = true
             updateStatusMessage.value = null
-            // Save repo URL locally so the user doesn't have to retype it
             val currentCfg = uiState.value.config
             if (currentCfg.githubRepoUrl != cleaned) {
                 repository.saveFareConfig(currentCfg.copy(githubRepoUrl = cleaned))
@@ -192,52 +193,6 @@ class SettingsViewModel(private val repository: TransitRepository) : ViewModel()
             }.onFailure { ex ->
                 errorMessage.value = ex.message ?: "Failed to update route rate."
             }
-        }
-    }
-
-    fun savePassengerCategory(
-        editingId: Long?,
-        name: String,
-        discountType: DiscountType,
-        discountValueText: String,
-        isActive: Boolean,
-        onSuccess: () -> Unit
-    ) {
-        val parsedValue = discountValueText.trim().toBigDecimalOrNull()
-        if (parsedValue == null || parsedValue < BigDecimal.ZERO) {
-            errorMessage.value = "Enter a valid non-negative discount amount."
-            return
-        }
-        if (discountType == DiscountType.PERCENTAGE && parsedValue > BigDecimal("100")) {
-            errorMessage.value = "Percentage discount must be between 0 and 100."
-            return
-        }
-
-        val pct = if (discountType == DiscountType.PERCENTAGE) parsedValue else BigDecimal.ZERO
-        val perKm = if (discountType == DiscountType.PESO_PER_KM) parsedValue else BigDecimal.ZERO
-
-        viewModelScope.launch {
-            repository.savePassengerCategory(
-                editingId = editingId,
-                name = name,
-                discountType = discountType,
-                discountPercent = pct,
-                discountPerKm = perKm,
-                isActive = isActive
-            ).onSuccess {
-                message.value = "Passenger category saved."
-                onSuccess()
-            }.onFailure { ex ->
-                errorMessage.value = ex.message ?: "Failed to save category."
-            }
-        }
-    }
-
-    fun deletePassengerCategory(category: PassengerCategoryEntity) {
-        viewModelScope.launch {
-            repository.deletePassengerCategory(category)
-                .onSuccess { message.value = "Removed category \"${category.name}\"." }
-                .onFailure { ex -> errorMessage.value = ex.message ?: "Cannot delete category." }
         }
     }
 

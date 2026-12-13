@@ -117,6 +117,7 @@ data class RouteGroupAssignmentEntity(
 data class FareConfigEntity(
     @PrimaryKey val configId: Int = 1,
     val defaultPesoPerKm: BigDecimal = BigDecimal("1.50"),
+    val discountPerKm: BigDecimal = BigDecimal("0.30"),
     val minimumFare: BigDecimal = BigDecimal("15.00"),
     val roundingMethod: RoundingMethod = RoundingMethod.NEAREST_PESO,
     val currencyCode: String = "PHP",

@@ -48,6 +48,7 @@ object BackupSerializer {
             put("fareConfig", JSONObject().apply {
                 put("configId", payload.fareConfig.configId)
                 put("defaultPesoPerKm", payload.fareConfig.defaultPesoPerKm.toPlainString())
+                put("discountPerKm", payload.fareConfig.discountPerKm.toPlainString())
                 put("minimumFare", payload.fareConfig.minimumFare.toPlainString())
                 put("roundingMethod", payload.fareConfig.roundingMethod.name)
                 put("currencyCode", payload.fareConfig.currencyCode)
@@ -213,6 +214,7 @@ object BackupSerializer {
             val fareConfig = FareConfigEntity(
                 configId = cfgObj.optInt("configId", 1),
                 defaultPesoPerKm = parsePositiveOrZeroDecimal(cfgObj.getString("defaultPesoPerKm"), "defaultPesoPerKm"),
+                discountPerKm = parsePositiveOrZeroDecimal(cfgObj.optString("discountPerKm", "0.30"), "discountPerKm"),
                 minimumFare = parsePositiveOrZeroDecimal(cfgObj.getString("minimumFare"), "minimumFare"),
                 roundingMethod = RoundingMethod.valueOf(cfgObj.getString("roundingMethod")),
                 currencyCode = cfgObj.optString("currencyCode", "PHP"),

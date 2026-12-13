@@ -16,6 +16,7 @@ object DatabaseSeeder {
                 FareConfigEntity(
                     configId = 1,
                     defaultPesoPerKm = BigDecimal("1.50"),
+                    discountPerKm = BigDecimal("0.30"),
                     minimumFare = BigDecimal("15.00"),
                     roundingMethod = RoundingMethod.NEAREST_PESO,
                     currencyCode = "PHP",

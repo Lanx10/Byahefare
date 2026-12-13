@@ -290,6 +290,9 @@ class TransitRepository(private val database: AppDatabase) {
         require(config.defaultPesoPerKm > BigDecimal.ZERO) {
             "Default Peso per KM rate must be greater than ₱0.00."
         }
+        require(config.discountPerKm >= BigDecimal.ZERO) {
+            "Discount per KM cannot be negative."
+        }
         require(config.minimumFare >= BigDecimal.ZERO) {
             "Minimum fare cannot be negative."
         }
@@ -387,11 +390,10 @@ class TransitRepository(private val database: AppDatabase) {
                 candidateNumber = "$dayPrefix${seq.toString().padStart(4, '0')}"
             }
 
-            val discountSummary = when (calculation.discountType) {
-                DiscountType.PERCENTAGE ->
-                    "${MoneyFormatter.formatDecimalPlain(calculation.discountPercent, 0)}% (${MoneyFormatter.formatCurrency(calculation.effectiveRatePerKmAfterDiscount, config.currencySymbol)}/KM)"
-                DiscountType.PESO_PER_KM ->
-                    "-${MoneyFormatter.formatCurrency(calculation.discountPerKmAmount, config.currencySymbol)}/KM (${MoneyFormatter.formatCurrency(calculation.effectiveRatePerKmAfterDiscount, config.currencySymbol)}/KM)"
+            val discountSummary = if (calculation.isDiscountApplied) {
+                "-${MoneyFormatter.formatCurrency(calculation.discountPerKmAmount, config.currencySymbol)}/KM (${MoneyFormatter.formatCurrency(calculation.effectiveRatePerKmAfterDiscount, config.currencySymbol)}/KM)"
+            } else {
+                "Regular"
             }
 
             val ticket = TicketEntity(
@@ -407,7 +409,7 @@ class TransitRepository(private val database: AppDatabase) {
                 distanceKm = calculation.distanceKm,
                 ratePerKm = calculation.ratePerKm,
                 passengerCategoryName = calculation.passengerCategoryName,
-                discountPercent = calculation.discountPercent,
+                discountPercent = BigDecimal.ZERO,
                 passengerCount = calculation.passengerCount,
                 baseFarePerPassenger = calculation.baseFarePerPassenger,
                 discountAmountPerPassenger = calculation.discountAmountPerPassenger,

@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -226,7 +227,13 @@ fun ByaheFareApp() {
                                         contentDescription = tab.label
                                     )
                                 },
-                                label = { Text(tab.label) },
+                                label = {
+                                    Text(
+                                        text = tab.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 modifier = Modifier.testTag(tab.testTag)
                             )
                         }
@@ -287,7 +294,11 @@ fun ByaheFareApp() {
                                     shape = SegmentedButtonDefaults.itemShape(index = index, count = subTabs.size),
                                     modifier = Modifier.testTag("network_segment_${label.lowercase()}")
                                 ) {
-                                    Text(label)
+                                    Text(
+                                        text = label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -305,7 +316,7 @@ fun ByaheFareApp() {
                                 onSelectRoute = calculatorVm::selectRoute,
                                 onSelectOrigin = calculatorVm::selectOriginStop,
                                 onSelectDestination = calculatorVm::selectDestinationStop,
-                                onSelectCategory = calculatorVm::selectCategory,
+                                onSetDiscountApplied = calculatorVm::setDiscountApplied,
                                 onSetPassengerCount = calculatorVm::setPassengerCount,
                                 onIssueTicket = calculatorVm::issueTicket,
                                 onDismissIssuedTicket = calculatorVm::dismissIssuedTicket,
@@ -350,8 +361,6 @@ fun ByaheFareApp() {
                                 onSaveFareConfig = settingsVm::saveFareConfig,
                                 onFetchGitHubUpdate = settingsVm::fetchGitHubUpdate,
                                 onUpdateRouteRate = settingsVm::updateRouteRateOverride,
-                                onSaveCategory = settingsVm::savePassengerCategory,
-                                onDeleteCategory = settingsVm::deletePassengerCategory,
                                 onGenerateBackupJson = settingsVm::generateBackupJson,
                                 onBackupExported = settingsVm::onBackupExported,
                                 onValidateImportedBackup = settingsVm::validateImportedBackup,

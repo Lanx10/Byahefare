@@ -1,14 +1,14 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,14 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material3.AlertDialog
@@ -37,7 +35,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,8 +42,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,19 +55,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.data.local.RouteStopWithPlace
-import com.example.domain.DiscountType
+import androidx.compose.ui.unit.sp
 import com.example.domain.FareCalculationResult
 import com.example.domain.MoneyFormatter
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.RouteStopTimeline
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TicketReceiptCard
+import com.example.ui.theme.FareDisplayHero
 import com.example.ui.theme.MonoMetricMedium
-import com.example.ui.theme.MonoPriceLarge
 import com.example.ui.viewmodel.CalculatorUiState
-import java.math.BigDecimal
 
 @Composable
 fun CalculatorScreen(
@@ -78,7 +73,7 @@ fun CalculatorScreen(
     onSelectRoute: (Long) -> Unit,
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
-    onSelectCategory: (Long) -> Unit,
+    onSetDiscountApplied: (Boolean) -> Unit,
     onSetPassengerCount: (Int) -> Unit,
     onIssueTicket: () -> Unit,
     onDismissIssuedTicket: () -> Unit,
@@ -121,11 +116,11 @@ fun CalculatorScreen(
                 ) {
                     Column {
                         Text(
-                            text = "Fare Calculator & Ticketing",
+                            text = "Fare Calculator",
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = "Select route, boarding origin, destination, and passenger category",
+                            text = "Pick route, From, To, and fast ₱/KM discount",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -142,14 +137,14 @@ fun CalculatorScreen(
                                 onSelectRoute = onSelectRoute,
                                 onSelectOrigin = onSelectOrigin,
                                 onSelectDestination = onSelectDestination,
-                                onSelectCategory = onSelectCategory,
+                                onSetDiscountApplied = onSetDiscountApplied,
                                 onSetPassengerCount = onSetPassengerCount,
-                                modifier = Modifier.weight(1.05f)
+                                modifier = Modifier.weight(1f)
                             )
-                            FareBreakdownPanel(
+                            SimpleBigFarePanel(
                                 uiState = uiState,
                                 onIssueTicket = onIssueTicket,
-                                modifier = Modifier.weight(0.95f)
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     } else {
@@ -158,10 +153,10 @@ fun CalculatorScreen(
                             onSelectRoute = onSelectRoute,
                             onSelectOrigin = onSelectOrigin,
                             onSelectDestination = onSelectDestination,
-                            onSelectCategory = onSelectCategory,
+                            onSetDiscountApplied = onSetDiscountApplied,
                             onSetPassengerCount = onSetPassengerCount
                         )
-                        FareBreakdownPanel(
+                        SimpleBigFarePanel(
                             uiState = uiState,
                             onIssueTicket = onIssueTicket
                         )
@@ -203,19 +198,19 @@ private fun SelectionPanel(
     onSelectRoute: (Long) -> Unit,
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
-    onSelectCategory: (Long) -> Unit,
+    onSetDiscountApplied: (Boolean) -> Unit,
     onSetPassengerCount: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var routeMenuExpanded by remember { mutableStateOf(false) }
     var originMenuExpanded by remember { mutableStateOf(false) }
     var destMenuExpanded by remember { mutableStateOf(false) }
-    var showRouteMap by remember { mutableStateOf(false) }
 
     val selectedRoute = uiState.selectedRoute
     val orderedStops = selectedRoute?.orderedStops ?: emptyList()
     val originStop = uiState.selectedOriginStop
     val destinationStop = uiState.selectedDestinationStop
+    val symbol = uiState.config.currencySymbol
 
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -236,7 +231,7 @@ private fun SelectionPanel(
                     value = selectedRoute?.route?.routeName ?: "",
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Selected Route") },
+                    label = { Text("Route") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = routeMenuExpanded) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -254,7 +249,7 @@ private fun SelectionPanel(
                                 Column {
                                     Text(r.route.routeName, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        "${MoneyFormatter.formatKm(r.route.totalDistanceKm)} • ${MoneyFormatter.formatCurrency(rate, uiState.config.currencySymbol)}/KM",
+                                        "${MoneyFormatter.formatKm(r.route.totalDistanceKm)} • ${MoneyFormatter.formatCurrency(rate, symbol)}/KM",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -269,7 +264,7 @@ private fun SelectionPanel(
                 }
             }
 
-            // Origin Picker
+            // FROM Picker
             ExposedDropdownMenuBox(
                 expanded = originMenuExpanded,
                 onExpandedChange = { originMenuExpanded = it }
@@ -280,7 +275,7 @@ private fun SelectionPanel(
                     } ?: "",
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Passenger Origin") },
+                    label = { Text("From") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = originMenuExpanded) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -291,11 +286,10 @@ private fun SelectionPanel(
                     expanded = originMenuExpanded,
                     onDismissRequest = { originMenuExpanded = false }
                 ) {
-                    // Any stop except the final stop can be an origin
                     orderedStops.dropLast(1).forEach { stop ->
                         DropdownMenuItem(
                             text = {
-                                Text("${stop.stop.stopSequence}. ${stop.place.placeName} (${MoneyFormatter.formatKm(stop.stop.routeKmPosition)})")
+                                Text("${stop.place.placeName} (${MoneyFormatter.formatKm(stop.stop.routeKmPosition)})")
                             },
                             onClick = {
                                 onSelectOrigin(stop.stop.stopId)
@@ -306,7 +300,7 @@ private fun SelectionPanel(
                 }
             }
 
-            // Destination Picker
+            // TO Picker
             ExposedDropdownMenuBox(
                 expanded = destMenuExpanded,
                 onExpandedChange = { destMenuExpanded = it }
@@ -317,7 +311,7 @@ private fun SelectionPanel(
                     } ?: "",
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Passenger Destination") },
+                    label = { Text("To") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = destMenuExpanded) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -333,7 +327,7 @@ private fun SelectionPanel(
                         DropdownMenuItem(
                             text = {
                                 val suffix = if (!isAfterOrigin) " (Before/Same)" else ""
-                                Text("${stop.stop.stopSequence}. ${stop.place.placeName} (${MoneyFormatter.formatKm(stop.stop.routeKmPosition)})$suffix")
+                                Text("${stop.place.placeName} (${MoneyFormatter.formatKm(stop.stop.routeKmPosition)})$suffix")
                             },
                             enabled = isAfterOrigin,
                             onClick = {
@@ -345,32 +339,47 @@ private fun SelectionPanel(
                 }
             }
 
-            // Passenger Type Chips
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Passenger Type",
-                    style = MaterialTheme.typography.labelLarge
-                )
+            // Single Fast Peso-per-KM Discount Toggle
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = if (uiState.isDiscountApplied) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                border = BorderStroke(
+                    1.dp,
+                    if (uiState.isDiscountApplied) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable { onSetDiscountApplied(!uiState.isDiscountApplied) }
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    uiState.categories.forEach { cat ->
-                        val suffix = when (cat.discountType) {
-                            DiscountType.PERCENTAGE ->
-                                if (cat.discountPercent > BigDecimal.ZERO) " (-${MoneyFormatter.formatDecimalPlain(cat.discountPercent, 0)}%)" else ""
-                            DiscountType.PESO_PER_KM ->
-                                if (cat.discountPerKm > BigDecimal.ZERO) " (-${MoneyFormatter.formatCurrency(cat.discountPerKm, uiState.config.currencySymbol)}/KM)" else ""
-                        }
-                        FilterChip(
-                            selected = uiState.selectedCategory?.categoryId == cat.categoryId,
-                            onClick = { onSelectCategory(cat.categoryId) },
-                            label = { Text("${cat.name}$suffix") },
-                            modifier = Modifier.testTag("calc_category_${cat.categoryId}")
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Apply Discount",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "-${MoneyFormatter.formatCurrency(uiState.config.discountPerKm, symbol)} per KM",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Switch(
+                        checked = uiState.isDiscountApplied,
+                        onCheckedChange = onSetDiscountApplied,
+                        modifier = Modifier.testTag("calc_discount_switch")
+                    )
                 }
             }
 
@@ -380,17 +389,12 @@ private fun SelectionPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "Number of Passengers",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                    Text(
-                        text = "Multiplies final fare per passenger",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Text(
+                    text = "Passengers",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -420,35 +424,12 @@ private fun SelectionPanel(
                     }
                 }
             }
-
-            // Optional expandable route stop timeline
-            if (orderedStops.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                TextButton(
-                    onClick = { showRouteMap = !showRouteMap },
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(
-                        imageVector = if (showRouteMap) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (showRouteMap) "Hide Route Stop Map" else "Preview Route Stop Map (${orderedStops.size} stops)")
-                }
-                AnimatedVisibility(visible = showRouteMap) {
-                    RouteStopTimeline(
-                        stops = orderedStops,
-                        highlightedOriginId = originStop?.stop?.stopId,
-                        highlightedDestinationId = destinationStop?.stop?.stopId
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
-private fun FareBreakdownPanel(
+private fun SimpleBigFarePanel(
     uiState: CalculatorUiState,
     onIssueTicket: () -> Unit,
     modifier: Modifier = Modifier
@@ -464,129 +445,186 @@ private fun FareBreakdownPanel(
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Fare Calculation",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                StatusPill(
-                    label = "PHP ($symbol)",
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-
             when (result) {
                 is FareCalculationResult.Valid -> {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = result.routeName,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "${result.originName} (${MoneyFormatter.formatKm(result.originKm)}) → ${result.destinationName} (${MoneyFormatter.formatKm(result.destinationKm)})",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = "Distance = ${MoneyFormatter.formatKm(result.destinationKm)} - ${MoneyFormatter.formatKm(result.originKm)} = ${MoneyFormatter.formatKm(result.distanceKm)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val isCompactCard = maxWidth < 330.dp
+                        val placeSize = if (isCompactCard) 20.sp else 24.sp
+                        val kmSize = if (isCompactCard) 18.sp else 20.sp
+                        val fareSize = if (isCompactCard) 34.sp else 42.sp
 
-                    BreakdownRow("Selected Route", result.routeName)
-                    BreakdownRow("Origin", "${result.originName} (${MoneyFormatter.formatKm(result.originKm)})")
-                    BreakdownRow("Destination", "${result.destinationName} (${MoneyFormatter.formatKm(result.destinationKm)})")
-                    BreakdownRow("Distance Traveled", MoneyFormatter.formatKm(result.distanceKm))
-                    BreakdownRow(
-                        label = if (result.usesCustomRouteRate) "Route Rate (Custom)" else "System Rate (Default)",
-                        value = "${MoneyFormatter.formatCurrency(result.ratePerKm, symbol)} / KM"
-                    )
-                    if (result.discountAmountPerPassenger > BigDecimal.ZERO) {
-                        BreakdownRow(
-                            label = "Discounted Rate / KM",
-                            value = "${MoneyFormatter.formatCurrency(result.effectiveRatePerKmAfterDiscount, symbol)} / KM"
-                        )
-                    }
-                    BreakdownRow(
-                        label = "Base Fare${if (result.minimumFareApplied) " (Min. Fare Applied)" else ""}",
-                        value = MoneyFormatter.formatCurrency(result.baseFarePerPassenger, symbol)
-                    )
-                    val discountLabel = when (result.discountType) {
-                        DiscountType.PERCENTAGE ->
-                            "Discount (${result.passengerCategoryName} ${MoneyFormatter.formatDecimalPlain(result.discountPercent, 0)}%)"
-                        DiscountType.PESO_PER_KM ->
-                            "Discount (${result.passengerCategoryName} -${MoneyFormatter.formatCurrency(result.discountPerKmAmount, symbol)}/KM)"
-                    }
-                    BreakdownRow(
-                        label = discountLabel,
-                        value = if (result.discountAmountPerPassenger > BigDecimal.ZERO) {
-                            "-${MoneyFormatter.formatCurrency(result.discountAmountPerPassenger, symbol)}"
-                        } else {
-                            MoneyFormatter.formatCurrency(BigDecimal.ZERO, symbol)
-                        }
-                    )
-                    BreakdownRow(
-                        label = "Final Fare / Passenger",
-                        value = MoneyFormatter.formatCurrency(result.finalFarePerPassenger, symbol)
-                    )
-                    BreakdownRow("Passengers", "${result.passengerCount}")
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // FROM (Big)
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text(
+                                            text = "FROM",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = result.originName,
+                                            fontSize = placeSize,
+                                            lineHeight = placeSize * 1.25f,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("calc_from_name_text")
+                                        )
+                                    }
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Text(
+                                            text = MoneyFormatter.formatKm(result.originKm),
+                                            fontSize = kmSize,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                .testTag("calc_from_km_text")
+                                        )
+                                    }
+                                }
+                            }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = "To",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text(
-                                text = "TOTAL AMOUNT",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = result.roundingMethod.label,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                            )
+                            // TO (Big)
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text(
+                                            text = "TO",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = result.destinationName,
+                                            fontSize = placeSize,
+                                            lineHeight = placeSize * 1.25f,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("calc_to_name_text")
+                                        )
+                                    }
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                    ) {
+                                        Text(
+                                            text = MoneyFormatter.formatKm(result.destinationKm),
+                                            fontSize = kmSize,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier
+                                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                                .testTag("calc_to_km_text")
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+                            // BIG FARE DISPLAY
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.large)
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                    .padding(horizontal = 18.dp, vertical = 18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "FARE",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    )
+                                    if (result.isDiscountApplied) {
+                                        StatusPill(
+                                            label = "Discounted",
+                                            containerColor = MaterialTheme.colorScheme.secondary,
+                                            contentColor = MaterialTheme.colorScheme.onSecondary,
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
+                                    }
+                                    if (result.passengerCount > 1) {
+                                        StatusPill(
+                                            label = "${result.passengerCount} pax",
+                                            containerColor = MaterialTheme.colorScheme.surface,
+                                            contentColor = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = MoneyFormatter.formatCurrency(result.totalAmount, symbol),
+                                    style = FareDisplayHero.copy(
+                                        fontSize = fareSize,
+                                        lineHeight = fareSize * 1.15f
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("calc_total_amount_text")
+                                )
+                            }
                         }
-                        Text(
-                            text = MoneyFormatter.formatCurrency(result.totalAmount, symbol),
-                            style = MonoPriceLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.testTag("calc_total_amount_text")
-                        )
                     }
 
                     Button(
                         onClick = onIssueTicket,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(54.dp)
                             .testTag("issue_ticket_button"),
                         shape = MaterialTheme.shapes.medium
                     ) {
@@ -596,7 +634,11 @@ private fun FareBreakdownPanel(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Generate & Issue Ticket", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Issue Ticket",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
@@ -629,27 +671,5 @@ private fun FareBreakdownPanel(
                 null -> Unit
             }
         }
-    }
-}
-
-@Composable
-private fun BreakdownRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
     }
 }

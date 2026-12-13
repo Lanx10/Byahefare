@@ -8,12 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +32,6 @@ import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
@@ -41,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -262,6 +266,7 @@ fun DashboardScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroBannerCard(
     defaultRate: java.math.BigDecimal,
@@ -276,17 +281,17 @@ private fun HeroBannerCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(190.dp)
+                .height(IntrinsicSize.Min)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.img_transit_hero_1797134809687),
                 contentDescription = stringResource(R.string.cd_transit_hero),
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.matchParentSize()
             )
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
@@ -299,13 +304,14 @@ private fun HeroBannerCard(
             )
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .heightIn(min = 184.dp)
                     .padding(18.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
@@ -341,6 +347,8 @@ private fun HeroBannerCard(
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -378,60 +386,45 @@ private fun QuickActionsCard(onNavigate: (AppDestination) -> Unit) {
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Transit Modules",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val useTwoColumns = maxWidth < 340.dp
+            val items = listOf(
+                Triple("Places", Icons.Rounded.Place, AppDestination.PLACES),
+                Triple("Routes", Icons.Rounded.Route, AppDestination.ROUTES),
+                Triple("Groups", Icons.Rounded.FolderCopy, AppDestination.GROUPS),
+                Triple("Calculator", Icons.Rounded.Calculate, AppDestination.CALCULATOR),
+                Triple("Tickets", Icons.Rounded.ConfirmationNumber, AppDestination.HISTORY),
+                Triple("Settings", Icons.Rounded.Settings, AppDestination.SETTINGS)
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            val cols = if (useTwoColumns) 2 else 3
+
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                QuickModuleButton(
-                    label = "Places",
-                    icon = Icons.Rounded.Place,
-                    onClick = { onNavigate(AppDestination.PLACES) },
-                    modifier = Modifier.weight(1f)
+                Text(
+                    text = "Transit Modules",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
-                QuickModuleButton(
-                    label = "Routes",
-                    icon = Icons.Rounded.Route,
-                    onClick = { onNavigate(AppDestination.ROUTES) },
-                    modifier = Modifier.weight(1f)
-                )
-                QuickModuleButton(
-                    label = "Groups",
-                    icon = Icons.Rounded.FolderCopy,
-                    onClick = { onNavigate(AppDestination.GROUPS) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                QuickModuleButton(
-                    label = "Calculator",
-                    icon = Icons.Rounded.Calculate,
-                    onClick = { onNavigate(AppDestination.CALCULATOR) },
-                    modifier = Modifier.weight(1f)
-                )
-                QuickModuleButton(
-                    label = "Tickets",
-                    icon = Icons.Rounded.ConfirmationNumber,
-                    onClick = { onNavigate(AppDestination.HISTORY) },
-                    modifier = Modifier.weight(1f)
-                )
-                QuickModuleButton(
-                    label = "Settings",
-                    icon = Icons.Rounded.Settings,
-                    onClick = { onNavigate(AppDestination.SETTINGS) },
-                    modifier = Modifier.weight(1f)
-                )
+                items.chunked(cols).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        rowItems.forEach { (label, icon, dest) ->
+                            QuickModuleButton(
+                                label = label,
+                                icon = icon,
+                                onClick = { onNavigate(dest) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        repeat(cols - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
             }
         }
     }
@@ -446,6 +439,7 @@ private fun QuickModuleButton(
 ) {
     Surface(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
@@ -497,7 +491,10 @@ private fun ConfiguredRatesCard(
                 Text(
                     text = "Configured Peso per KM Rates",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 OutlinedButton(onClick = onConfigure) {
                     Text("Configure")
@@ -513,7 +510,7 @@ private fun ConfiguredRatesCard(
                     Text(
                         text = label,
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     StatusPill(
                         label = "${MoneyFormatter.formatCurrency(rate, currencySymbol)} / KM",
@@ -558,7 +555,10 @@ private fun RecentPlacesCard(
                 Text(
                     text = "Recently Added Places",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 OutlinedButton(onClick = onViewAll) {
                     Text("Manage")
@@ -578,16 +578,20 @@ private fun RecentPlacesCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = place.placeName,
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${place.municipalityCity}, ${place.province}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Text(
@@ -626,7 +630,10 @@ private fun RecentRoutesCard(
                 Text(
                     text = "Recently Updated Routes",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
                 OutlinedButton(onClick = onViewAll) {
                     Text("Manage")
@@ -646,16 +653,20 @@ private fun RecentRoutesCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = routeWithStops.route.routeName,
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${routeWithStops.orderedStops.size} stops • ${MoneyFormatter.formatKm(routeWithStops.route.totalDistanceKm)}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         ActiveStatusPill(isActive = routeWithStops.route.isActive)
@@ -665,3 +676,4 @@ private fun RecentRoutesCard(
         }
     }
 }
+

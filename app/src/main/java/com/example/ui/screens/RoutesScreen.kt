@@ -5,7 +5,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -245,6 +248,7 @@ fun RoutesScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RouteCard(
     routeWithStops: RouteWithStops,
@@ -271,62 +275,132 @@ private fun RouteCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val isNarrowCard = maxWidth < 340.dp
+                if (isNarrowCard) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(
-                                text = route.routeCode.ifBlank { "RT-${route.routeId}" },
-                                style = MonoCodeSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            ) {
+                                Text(
+                                    text = route.routeCode.ifBlank { "RT-${route.routeId}" },
+                                    style = MonoCodeSmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                            ActiveStatusPill(
+                                isActive = route.isActive,
+                                modifier = Modifier.align(Alignment.CenterVertically)
                             )
                         }
-                        ActiveStatusPill(isActive = route.isActive)
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = route.routeName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "${route.originName} → ${route.destinationName} • ${stops.size} stops",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = MoneyFormatter.formatKm(route.totalDistanceKm),
-                        style = MonoMetricMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    StatusPill(
-                        label = "${MoneyFormatter.formatCurrency(effectiveRate, currencySymbol)}/KM" +
-                            if (isCustomRate) " Custom" else " Default",
-                        containerColor = if (isCustomRate) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        contentColor = if (isCustomRate) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                        Text(
+                            text = route.routeName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${route.originName} → ${route.destinationName} • ${stops.size} stops",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = MoneyFormatter.formatKm(route.totalDistanceKm),
+                                style = MonoMetricMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                            StatusPill(
+                                label = "${MoneyFormatter.formatCurrency(effectiveRate, currencySymbol)}/KM" +
+                                    if (isCustomRate) " Custom" else " Default",
+                                containerColor = if (isCustomRate) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                contentColor = if (isCustomRate) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
                         }
-                    )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                ) {
+                                    Text(
+                                        text = route.routeCode.ifBlank { "RT-${route.routeId}" },
+                                        style = MonoCodeSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                ActiveStatusPill(
+                                    isActive = route.isActive,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = route.routeName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${route.originName} → ${route.destinationName} • ${stops.size} stops",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = MoneyFormatter.formatKm(route.totalDistanceKm),
+                                style = MonoMetricMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            StatusPill(
+                                label = "${MoneyFormatter.formatCurrency(effectiveRate, currencySymbol)}/KM" +
+                                    if (isCustomRate) " Custom" else " Default",
+                                containerColor = if (isCustomRate) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                contentColor = if (isCustomRate) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -469,25 +543,50 @@ private fun RouteEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = routeCode,
-                        onValueChange = { routeCode = it },
-                        label = { Text("Code") },
-                        placeholder = { Text("NLX-01") },
-                        singleLine = true,
-                        modifier = Modifier.weight(0.36f)
-                    )
-                    OutlinedTextField(
-                        value = routeName,
-                        onValueChange = { routeName = it; localError = null },
-                        label = { Text("Route Name *") },
-                        placeholder = { Text("Pasay – Lingayen") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(0.64f)
-                            .testTag("route_name_input")
-                    )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth < 340.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = routeCode,
+                                onValueChange = { routeCode = it },
+                                label = { Text("Code") },
+                                placeholder = { Text("NLX-01") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = routeName,
+                                onValueChange = { routeName = it; localError = null },
+                                label = { Text("Route Name *") },
+                                placeholder = { Text("Pasay – Lingayen") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("route_name_input")
+                            )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = routeCode,
+                                onValueChange = { routeCode = it },
+                                label = { Text("Code") },
+                                placeholder = { Text("NLX-01") },
+                                singleLine = true,
+                                modifier = Modifier.weight(0.36f)
+                            )
+                            OutlinedTextField(
+                                value = routeName,
+                                onValueChange = { routeName = it; localError = null },
+                                label = { Text("Route Name *") },
+                                placeholder = { Text("Pasay – Lingayen") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(0.64f)
+                                    .testTag("route_name_input")
+                            )
+                        }
+                    }
                 }
 
                 Row(
@@ -616,64 +715,71 @@ private fun RouteEditorDialog(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
                                     text = "${index + 1}. ${item.placeName}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f).padding(end = 4.dp)
                                 )
-                                OutlinedTextField(
-                                    value = item.kmText,
-                                    onValueChange = { newVal ->
-                                        stopsList[index] = item.copy(kmText = newVal)
-                                        localError = null
-                                    },
-                                    label = { Text("Route KM") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            Column {
-                                IconButton(
-                                    onClick = {
-                                        if (index > 0) {
-                                            val moved = stopsList.removeAt(index)
-                                            stopsList.add(index - 1, moved)
-                                        }
-                                    },
-                                    enabled = index > 0
-                                ) {
-                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move stop up")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            if (index > 0) {
+                                                val moved = stopsList.removeAt(index)
+                                                stopsList.add(index - 1, moved)
+                                            }
+                                        },
+                                        enabled = index > 0,
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move stop up")
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            if (index < stopsList.lastIndex) {
+                                                val moved = stopsList.removeAt(index)
+                                                stopsList.add(index + 1, moved)
+                                            }
+                                        },
+                                        enabled = index < stopsList.lastIndex,
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move stop down")
+                                    }
+                                    IconButton(
+                                        onClick = { stopsList.removeAt(index) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "Remove stop",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    onClick = {
-                                        if (index < stopsList.lastIndex) {
-                                            val moved = stopsList.removeAt(index)
-                                            stopsList.add(index + 1, moved)
-                                        }
-                                    },
-                                    enabled = index < stopsList.lastIndex
-                                ) {
-                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move stop down")
-                                }
                             }
-                            IconButton(
-                                onClick = { stopsList.removeAt(index) }
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Close,
-                                    contentDescription = "Remove stop",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
+                            OutlinedTextField(
+                                value = item.kmText,
+                                onValueChange = { newVal ->
+                                    stopsList[index] = item.copy(kmText = newVal)
+                                    localError = null
+                                },
+                                label = { Text("Route KM") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
