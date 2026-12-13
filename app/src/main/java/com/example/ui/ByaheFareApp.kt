@@ -1,0 +1,366 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.FolderCopy
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Route
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.DirectionsBus
+import androidx.compose.material.icons.rounded.FolderCopy
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.R
+import com.example.data.local.AppDatabase
+import com.example.data.repository.TransitRepository
+import com.example.ui.screens.AppDestination
+import com.example.ui.screens.CalculatorScreen
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.PlacesScreen
+import com.example.ui.screens.RouteGroupsScreen
+import com.example.ui.screens.RoutesScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.TicketHistoryScreen
+import com.example.ui.viewmodel.CalculatorViewModel
+import com.example.ui.viewmodel.DashboardViewModel
+import com.example.ui.viewmodel.PlacesViewModel
+import com.example.ui.viewmodel.RoutesViewModel
+import com.example.ui.viewmodel.SettingsViewModel
+import com.example.ui.viewmodel.TransitViewModelFactory
+
+private enum class CompactTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+) {
+    DASHBOARD("Dashboard", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "nav_dashboard"),
+    CALCULATOR("Fare", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "nav_calculator"),
+    NETWORK("Network", Icons.Rounded.Route, Icons.Outlined.Route, "nav_network"),
+    HISTORY("Tickets", Icons.Rounded.ConfirmationNumber, Icons.Outlined.ConfirmationNumber, "nav_history"),
+    SETTINGS("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, "nav_settings")
+}
+
+private data class RailItemSpec(
+    val destination: AppDestination,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ByaheFareApp() {
+    val context = LocalContext.current
+    val repository = remember(context) {
+        TransitRepository(AppDatabase.getInstance(context))
+    }
+    val factory = remember(repository) { TransitViewModelFactory(repository) }
+
+    val dashboardVm: DashboardViewModel = viewModel(factory = factory)
+    val placesVm: PlacesViewModel = viewModel(factory = factory)
+    val routesVm: RoutesViewModel = viewModel(factory = factory)
+    val calculatorVm: CalculatorViewModel = viewModel(factory = factory)
+    val settingsVm: SettingsViewModel = viewModel(factory = factory)
+
+    val dashboardState by dashboardVm.uiState.collectAsStateWithLifecycle()
+    val placesState by placesVm.uiState.collectAsStateWithLifecycle()
+    val routesState by routesVm.uiState.collectAsStateWithLifecycle()
+    val calculatorState by calculatorVm.uiState.collectAsStateWithLifecycle()
+    val settingsState by settingsVm.uiState.collectAsStateWithLifecycle()
+
+    var currentDestination by rememberSaveable { mutableStateOf(AppDestination.DASHBOARD) }
+    var lastNetworkSubDestination by rememberSaveable { mutableStateOf(AppDestination.ROUTES) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // Forward ViewModel feedback messages & validation errors to Snackbar
+    val activeFeedback = listOfNotNull(
+        placesState.errorMessage ?: placesState.message,
+        routesState.errorMessage ?: routesState.message,
+        calculatorState.errorMessage ?: calculatorState.message,
+        settingsState.errorMessage ?: settingsState.message
+    ).firstOrNull()
+
+    LaunchedEffect(activeFeedback) {
+        if (activeFeedback != null) {
+            snackbarHostState.showSnackbar(activeFeedback)
+            placesVm.clearFeedback()
+            routesVm.clearFeedback()
+            calculatorVm.clearFeedback()
+            settingsVm.clearFeedback()
+        }
+    }
+
+    val navigateTo: (AppDestination) -> Unit = { dest ->
+        if (dest == AppDestination.PLACES || dest == AppDestination.ROUTES || dest == AppDestination.GROUPS) {
+            lastNetworkSubDestination = dest
+        }
+        currentDestination = dest
+    }
+
+    BackHandler(enabled = currentDestination != AppDestination.DASHBOARD) {
+        currentDestination = AppDestination.DASHBOARD
+    }
+
+    val railItems = remember {
+        listOf(
+            RailItemSpec(AppDestination.DASHBOARD, "Dashboard", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard, "rail_dashboard"),
+            RailItemSpec(AppDestination.CALCULATOR, "Calculator", Icons.Rounded.Calculate, Icons.Outlined.Calculate, "rail_calculator"),
+            RailItemSpec(AppDestination.PLACES, "Places", Icons.Rounded.Place, Icons.Outlined.Place, "rail_places"),
+            RailItemSpec(AppDestination.ROUTES, "Routes", Icons.Rounded.Route, Icons.Outlined.Route, "rail_routes"),
+            RailItemSpec(AppDestination.GROUPS, "Groups", Icons.Rounded.FolderCopy, Icons.Outlined.FolderCopy, "rail_groups"),
+            RailItemSpec(AppDestination.HISTORY, "Tickets", Icons.Rounded.ConfirmationNumber, Icons.Outlined.ConfirmationNumber, "rail_history"),
+            RailItemSpec(AppDestination.SETTINGS, "Settings", Icons.Rounded.Settings, Icons.Outlined.Settings, "rail_settings")
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 600.dp
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.DirectionsBus,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                )
+            },
+            bottomBar = {
+                if (!useNavigationRail) {
+                    val activeCompactTab = when (currentDestination) {
+                        AppDestination.DASHBOARD -> CompactTab.DASHBOARD
+                        AppDestination.CALCULATOR -> CompactTab.CALCULATOR
+                        AppDestination.PLACES, AppDestination.ROUTES, AppDestination.GROUPS -> CompactTab.NETWORK
+                        AppDestination.HISTORY -> CompactTab.HISTORY
+                        AppDestination.SETTINGS -> CompactTab.SETTINGS
+                    }
+                    NavigationBar {
+                        CompactTab.entries.forEach { tab ->
+                            val selected = activeCompactTab == tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    when (tab) {
+                                        CompactTab.DASHBOARD -> navigateTo(AppDestination.DASHBOARD)
+                                        CompactTab.CALCULATOR -> navigateTo(AppDestination.CALCULATOR)
+                                        CompactTab.NETWORK -> navigateTo(lastNetworkSubDestination)
+                                        CompactTab.HISTORY -> navigateTo(AppDestination.HISTORY)
+                                        CompactTab.SETTINGS -> navigateTo(AppDestination.SETTINGS)
+                                    }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = tab.label
+                                    )
+                                },
+                                label = { Text(tab.label) },
+                                modifier = Modifier.testTag(tab.testTag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useNavigationRail) {
+                    NavigationRail(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        railItems.forEach { item ->
+                            val selected = currentDestination == item.destination
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { navigateTo(item.destination) },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                        contentDescription = item.label
+                                    )
+                                },
+                                label = { Text(item.label) },
+                                modifier = Modifier.testTag(item.testTag)
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    val isNetworkTab = currentDestination == AppDestination.PLACES ||
+                        currentDestination == AppDestination.ROUTES ||
+                        currentDestination == AppDestination.GROUPS
+
+                    if (!useNavigationRail && isNetworkTab) {
+                        val subTabs = listOf(
+                            AppDestination.PLACES to "Places",
+                            AppDestination.ROUTES to "Routes",
+                            AppDestination.GROUPS to "Groups"
+                        )
+                        SingleChoiceSegmentedButtonRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            subTabs.forEachIndexed { index, (dest, label) ->
+                                SegmentedButton(
+                                    selected = currentDestination == dest,
+                                    onClick = { navigateTo(dest) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = subTabs.size),
+                                    modifier = Modifier.testTag("network_segment_${label.lowercase()}")
+                                ) {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when (currentDestination) {
+                            AppDestination.DASHBOARD -> DashboardScreen(
+                                uiState = dashboardState,
+                                onNavigate = navigateTo
+                            )
+
+                            AppDestination.CALCULATOR -> CalculatorScreen(
+                                uiState = calculatorState,
+                                onSelectRoute = calculatorVm::selectRoute,
+                                onSelectOrigin = calculatorVm::selectOriginStop,
+                                onSelectDestination = calculatorVm::selectDestinationStop,
+                                onSelectCategory = calculatorVm::selectCategory,
+                                onSetPassengerCount = calculatorVm::setPassengerCount,
+                                onIssueTicket = calculatorVm::issueTicket,
+                                onDismissIssuedTicket = calculatorVm::dismissIssuedTicket,
+                                onGoToRoutes = { navigateTo(AppDestination.ROUTES) }
+                            )
+
+                            AppDestination.PLACES -> PlacesScreen(
+                                uiState = placesState,
+                                onSearchChange = placesVm::onSearchChange,
+                                onStatusFilterChange = placesVm::onStatusFilterChange,
+                                onSavePlace = placesVm::savePlace,
+                                onToggleActive = placesVm::togglePlaceActive,
+                                onDeletePlace = placesVm::deletePlace
+                            )
+
+                            AppDestination.ROUTES -> RoutesScreen(
+                                uiState = routesState,
+                                onSearchChange = routesVm::onRouteSearchChange,
+                                onGroupFilterSelect = routesVm::onGroupFilterSelect,
+                                onSaveRoute = routesVm::saveRoute,
+                                onDeleteRoute = routesVm::deleteRoute
+                            )
+
+                            AppDestination.GROUPS -> RouteGroupsScreen(
+                                uiState = routesState,
+                                onGroupSearchChange = routesVm::onGroupSearchChange,
+                                onSaveGroup = routesVm::saveRouteGroup,
+                                onDeleteGroup = routesVm::deleteRouteGroup,
+                                onRemoveRouteFromGroup = routesVm::removeRouteFromGroup
+                            )
+
+                            AppDestination.HISTORY -> TicketHistoryScreen(
+                                uiState = calculatorState,
+                                onSearchChange = calculatorVm::onTicketSearchChange,
+                                onDeleteTicket = calculatorVm::deleteTicket,
+                                onClearAllTickets = calculatorVm::clearTicketHistory,
+                                onOpenCalculator = { navigateTo(AppDestination.CALCULATOR) }
+                            )
+
+                            AppDestination.SETTINGS -> SettingsScreen(
+                                uiState = settingsState,
+                                onSaveFareConfig = settingsVm::saveFareConfig,
+                                onUpdateRouteRate = settingsVm::updateRouteRateOverride,
+                                onSaveCategory = settingsVm::savePassengerCategory,
+                                onDeleteCategory = settingsVm::deletePassengerCategory,
+                                onGenerateBackupJson = settingsVm::generateBackupJson,
+                                onBackupExported = settingsVm::onBackupExported,
+                                onValidateImportedBackup = settingsVm::validateImportedBackup,
+                                onConfirmRestoreBackup = settingsVm::confirmRestoreBackup,
+                                onCancelRestorePreview = settingsVm::cancelRestorePreview
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

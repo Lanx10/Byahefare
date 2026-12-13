@@ -1,0 +1,221 @@
+package com.example.data.local
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Junction
+import androidx.room.PrimaryKey
+import androidx.room.Relation
+import com.example.domain.RoundingMethod
+import java.math.BigDecimal
+
+@Entity(
+    tableName = "places",
+    indices = [Index(value = ["placeName"], unique = true)]
+)
+data class PlaceEntity(
+    @PrimaryKey(autoGenerate = true) val placeId: Long = 0L,
+    val placeName: String,
+    val municipalityCity: String,
+    val province: String,
+    val registeredKm: BigDecimal,
+    val description: String = "",
+    val isActive: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "routes",
+    indices = [Index(value = ["routeName"])]
+)
+data class RouteEntity(
+    @PrimaryKey(autoGenerate = true) val routeId: Long = 0L,
+    val routeCode: String,
+    val routeName: String,
+    val originName: String,
+    val destinationName: String,
+    val totalDistanceKm: BigDecimal,
+    val pesoPerKmRate: BigDecimal? = null, // null = inherits centralized default rate
+    val isActive: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "route_stops",
+    foreignKeys = [
+        ForeignKey(
+            entity = RouteEntity::class,
+            parentColumns = ["routeId"],
+            childColumns = ["routeId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = PlaceEntity::class,
+            parentColumns = ["placeId"],
+            childColumns = ["placeId"],
+            onDelete = ForeignKey.RESTRICT
+        )
+    ],
+    indices = [
+        Index(value = ["routeId"]),
+        Index(value = ["placeId"]),
+        Index(value = ["routeId", "stopSequence"], unique = true)
+    ]
+)
+data class RouteStopEntity(
+    @PrimaryKey(autoGenerate = true) val stopId: Long = 0L,
+    val routeId: Long,
+    val placeId: Long,
+    val stopSequence: Int,
+    val routeKmPosition: BigDecimal
+)
+
+@Entity(
+    tableName = "route_groups",
+    indices = [Index(value = ["groupName"], unique = true)]
+)
+data class RouteGroupEntity(
+    @PrimaryKey(autoGenerate = true) val groupId: Long = 0L,
+    val groupName: String,
+    val description: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "route_group_assignments",
+    primaryKeys = ["groupId", "routeId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = RouteGroupEntity::class,
+            parentColumns = ["groupId"],
+            childColumns = ["groupId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = RouteEntity::class,
+            parentColumns = ["routeId"],
+            childColumns = ["routeId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["groupId"]),
+        Index(value = ["routeId"])
+    ]
+)
+data class RouteGroupAssignmentEntity(
+    val groupId: Long,
+    val routeId: Long
+)
+
+@Entity(tableName = "fare_configurations")
+data class FareConfigEntity(
+    @PrimaryKey val configId: Int = 1,
+    val defaultPesoPerKm: BigDecimal = BigDecimal("1.50"),
+    val minimumFare: BigDecimal = BigDecimal("15.00"),
+    val roundingMethod: RoundingMethod = RoundingMethod.EXACT_CENTAVO,
+    val currencyCode: String = "PHP",
+    val currencySymbol: String = "₱",
+    val companyName: String = "ByaheFare Transit Lines",
+    val ticketPrefix: String = "BF",
+    val ticketFooterMessage: String = "Please keep this ticket for inspection. Safe travels!",
+    val showBreakdownOnTicket: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "passenger_categories",
+    indices = [Index(value = ["name"], unique = true)]
+)
+data class PassengerCategoryEntity(
+    @PrimaryKey(autoGenerate = true) val categoryId: Long = 0L,
+    val name: String,
+    val discountPercent: BigDecimal,
+    val isActive: Boolean = true,
+    val isDefault: Boolean = false
+)
+
+@Entity(
+    tableName = "tickets",
+    foreignKeys = [
+        ForeignKey(
+            entity = RouteEntity::class,
+            parentColumns = ["routeId"],
+            childColumns = ["routeId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [
+        Index(value = ["ticketNumber"], unique = true),
+        Index(value = ["routeId"]),
+        Index(value = ["issuedAt"])
+    ]
+)
+data class TicketEntity(
+    @PrimaryKey(autoGenerate = true) val ticketId: Long = 0L,
+    val ticketNumber: String,
+    val routeId: Long?,
+    val routeNameSnapshot: String,
+    val originPlaceId: Long?,
+    val originNameSnapshot: String,
+    val originKmSnapshot: BigDecimal,
+    val destinationPlaceId: Long?,
+    val destinationNameSnapshot: String,
+    val destinationKmSnapshot: BigDecimal,
+    val distanceKm: BigDecimal,
+    val ratePerKm: BigDecimal,
+    val passengerCategoryName: String,
+    val discountPercent: BigDecimal,
+    val passengerCount: Int,
+    val baseFarePerPassenger: BigDecimal,
+    val discountAmountPerPassenger: BigDecimal,
+    val finalFarePerPassenger: BigDecimal,
+    val totalAmount: BigDecimal,
+    val minimumFareApplied: Boolean,
+    val roundingMethodSnapshot: String,
+    val companyNameSnapshot: String,
+    val footerSnapshot: String,
+    val issuedAt: Long = System.currentTimeMillis()
+)
+
+data class RouteStopWithPlace(
+    @Embedded val stop: RouteStopEntity,
+    @Relation(
+        parentColumn = "placeId",
+        entityColumn = "placeId"
+    )
+    val place: PlaceEntity
+)
+
+data class RouteWithStops(
+    @Embedded val route: RouteEntity,
+    @Relation(
+        entity = RouteStopEntity::class,
+        parentColumn = "routeId",
+        entityColumn = "routeId"
+    )
+    val stops: List<RouteStopWithPlace>,
+    @Relation(
+        parentColumn = "routeId",
+        entityColumn = "groupId",
+        associateBy = Junction(RouteGroupAssignmentEntity::class)
+    )
+    val groups: List<RouteGroupEntity>
+) {
+    val orderedStops: List<RouteStopWithPlace>
+        get() = stops.sortedBy { it.stop.stopSequence }
+}
+
+data class RouteGroupWithRoutes(
+    @Embedded val group: RouteGroupEntity,
+    @Relation(
+        parentColumn = "groupId",
+        entityColumn = "routeId",
+        associateBy = Junction(RouteGroupAssignmentEntity::class)
+    )
+    val routes: List<RouteEntity>
+)
