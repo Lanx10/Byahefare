@@ -8,12 +8,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
-// Single friendly, readable Poppins font family across the entire app
+// Single friendly, readable Poppins font family across the entire app.
+// Using only FontWeight.Normal lets Compose's FontSynthesis render crisp SemiBold/Bold/ExtraBold weights from static poppins.ttf.
 val AppFontFamily = FontFamily(
-    Font(R.font.poppins, FontWeight.Normal),
-    Font(R.font.poppins, FontWeight.Medium),
-    Font(R.font.poppins, FontWeight.SemiBold),
-    Font(R.font.poppins, FontWeight.Bold)
+    Font(R.font.poppins, FontWeight.Normal)
 )
 
 val AppTypography = Typography(

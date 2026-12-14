@@ -14,21 +14,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,6 +51,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -48,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -63,21 +75,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.RouteStopWithPlace
 import com.example.domain.FareCalculationResult
 import com.example.domain.MoneyFormatter
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TripEditorDialog
 import com.example.ui.theme.FareDisplayHero
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
 import com.example.ui.theme.MonoMetricMedium
 import com.example.ui.viewmodel.CalculatorUiState
+import java.math.BigDecimal
 
 @Composable
 fun CalculatorScreen(
     uiState: CalculatorUiState,
     onSelectTrip: (Long) -> Unit,
     onCreateTrip: (routeId: Long?, name: String, notes: String, onSuccess: () -> Unit) -> Unit,
-    onSelectRoute: (Long) -> Unit,
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
     onSetDiscountApplied: (Boolean) -> Unit,
@@ -88,6 +103,7 @@ fun CalculatorScreen(
     modifier: Modifier = Modifier
 ) {
     var showNewTripDialog by remember { mutableStateOf(false) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -125,10 +141,11 @@ fun CalculatorScreen(
                     Column {
                         Text(
                             text = "Fare Calculator",
-                            style = MaterialTheme.typography.headlineSmall
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Pick route, From, To, and fast ₱/KM discount",
+                            text = "Pick trip, From, To, and fast ₱/KM discount",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -144,7 +161,6 @@ fun CalculatorScreen(
                                 uiState = uiState,
                                 onSelectTrip = onSelectTrip,
                                 onOpenNewTripDialog = { showNewTripDialog = true },
-                                onSelectRoute = onSelectRoute,
                                 onSelectOrigin = onSelectOrigin,
                                 onSelectDestination = onSelectDestination,
                                 onSetDiscountApplied = onSetDiscountApplied,
@@ -163,7 +179,6 @@ fun CalculatorScreen(
                             uiState = uiState,
                             onSelectTrip = onSelectTrip,
                             onOpenNewTripDialog = { showNewTripDialog = true },
-                            onSelectRoute = onSelectRoute,
                             onSelectOrigin = onSelectOrigin,
                             onSelectDestination = onSelectDestination,
                             onSetDiscountApplied = onSetDiscountApplied,
@@ -204,7 +219,6 @@ private fun SelectionPanel(
     uiState: CalculatorUiState,
     onSelectTrip: (Long) -> Unit,
     onOpenNewTripDialog: () -> Unit,
-    onSelectRoute: (Long) -> Unit,
     onSelectOrigin: (Long) -> Unit,
     onSelectDestination: (Long) -> Unit,
     onSetDiscountApplied: (Boolean) -> Unit,
@@ -213,9 +227,9 @@ private fun SelectionPanel(
     modifier: Modifier = Modifier
 ) {
     var tripMenuExpanded by remember { mutableStateOf(false) }
-    var routeMenuExpanded by remember { mutableStateOf(false) }
-    var originMenuExpanded by remember { mutableStateOf(false) }
-    var destMenuExpanded by remember { mutableStateOf(false) }
+    var passengerBreakdownExpanded by remember { mutableStateOf(false) }
+    var showOriginPickerDialog by remember { mutableStateOf(false) }
+    var showDestPickerDialog by remember { mutableStateOf(false) }
 
     val selectedTrip = uiState.selectedTrip
     val selectedRoute = uiState.selectedRoute
@@ -234,7 +248,7 @@ private fun SelectionPanel(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Active Trip Picker + New Trip Button
+            // Current Trip Group: Header + Route Title + Active Trip Picker + Per-Place Passenger Breakdown Dropdown
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -243,7 +257,7 @@ private fun SelectionPanel(
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -280,10 +294,65 @@ private fun SelectionPanel(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("New Trip")
+                            Text("New Trip", fontWeight = FontWeight.Bold)
                         }
                     }
 
+                    // Route Title Display (Route is chosen during Trip creation)
+                    selectedRoute?.let { routeWithStops ->
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = Color.White,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Route,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            text = routeWithStops.route.routeName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = InkDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("calc_route_title_text")
+                                        )
+                                        Text(
+                                            text = "${routeWithStops.route.originName} → ${routeWithStops.route.destinationName}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = InkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                StatusPill(
+                                    label = if (routeWithStops.isDescendingOrder) "High → Low" else "Low → High",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+                    }
+
+                    // Active Trip Dropdown
                     ExposedDropdownMenuBox(
                         expanded = tripMenuExpanded,
                         onExpandedChange = { tripMenuExpanded = it }
@@ -316,12 +385,14 @@ private fun SelectionPanel(
                                             Text(
                                                 text = tripItem.trip.tripName,
                                                 fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface
+                                                color = InkDark
                                             )
+                                            val routeHint = tripItem.trip.routeNameSnapshot.takeIf { it.isNotBlank() }
+                                                ?.let { "$it • " } ?: ""
                                             Text(
-                                                text = "${tripItem.ticketCount} tickets • Gross ${MoneyFormatter.formatCurrency(tripItem.totalGross, symbol)}",
+                                                text = "$routeHint${tripItem.ticketCount} tickets • Gross ${MoneyFormatter.formatCurrency(tripItem.totalGross, symbol)}",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = InkMuted
                                             )
                                         }
                                     },
@@ -333,149 +404,185 @@ private fun SelectionPanel(
                             }
                         }
                     }
-                }
-            }
 
-            // Route Picker
-            ExposedDropdownMenuBox(
-                expanded = routeMenuExpanded,
-                onExpandedChange = { routeMenuExpanded = it }
-            ) {
-                OutlinedTextField(
-                    value = selectedRoute?.route?.routeName ?: "",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Route") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = routeMenuExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .testTag("calc_route_dropdown")
-                )
-                ExposedDropdownMenu(
-                    expanded = routeMenuExpanded,
-                    onDismissRequest = { routeMenuExpanded = false },
-                    modifier = Modifier.background(Color.White)
-                ) {
-                    uiState.activeRoutes.forEach { r ->
-                        val rate = r.route.pesoPerKmRate ?: uiState.config.defaultPesoPerKm
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(r.route.routeName, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "${r.route.originName} → ${r.route.destinationName} • ${MoneyFormatter.formatKm(r.route.totalDistanceKm)} • ${MoneyFormatter.formatCurrency(rate, symbol)}/KM",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    // Per-Place Onboard Passenger Head Count Dropdown
+                    if (uiState.placePassengerBreakdown.isNotEmpty()) {
+                        ExposedDropdownMenuBox(
+                            expanded = passengerBreakdownExpanded,
+                            onExpandedChange = { passengerBreakdownExpanded = it }
+                        ) {
+                            val currentOriginBreakdown = originStop?.let { origin ->
+                                uiState.placePassengerBreakdown.firstOrNull { it.stop.stop.stopId == origin.stop.stopId }
+                            }
+                            val totalIssuedPax = selectedTrip?.totalPassengers ?: 0
+                            val summaryValue = if (currentOriginBreakdown != null) {
+                                "${currentOriginBreakdown.remainingPassengers} onboard at ${currentOriginBreakdown.stop.stopName} ($totalIssuedPax issued)"
+                            } else {
+                                "$totalIssuedPax passengers issued across ${uiState.placePassengerBreakdown.size} stops"
+                            }
+
+                            OutlinedTextField(
+                                value = summaryValue,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Onboard Passenger Count by Place") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Groups,
+                                        contentDescription = "Onboard passenger count",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = passengerBreakdownExpanded)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color.White, MaterialTheme.shapes.small)
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                    .testTag("calc_trip_passengers_dropdown")
+                            )
+                            ExposedDropdownMenu(
+                                expanded = passengerBreakdownExpanded,
+                                onDismissRequest = { passengerBreakdownExpanded = false },
+                                modifier = Modifier.background(Color.White)
+                            ) {
+                                uiState.placePassengerBreakdown.forEachIndexed { idx, item ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 2.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .padding(end = 10.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${item.stop.stop.stopSequence}. ${item.stop.stopName}",
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = InkDark,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    val kmLabel = buildString {
+                                                        append(MoneyFormatter.formatKm(item.effectiveKm))
+                                                        if (item.isUsingExpressKm) append(" (Express)")
+                                                    }
+                                                    val deltaParts = buildList {
+                                                        if (item.boardingCount > 0) add("+${item.boardingCount} boarded")
+                                                        if (item.droppingCount > 0) add("-${item.droppingCount} dropped")
+                                                    }
+                                                    val detailLine = if (deltaParts.isEmpty()) {
+                                                        kmLabel
+                                                    } else {
+                                                        "$kmLabel • ${deltaParts.joinToString(" • ")}"
+                                                    }
+                                                    Text(
+                                                        text = detailLine,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = InkMuted
+                                                    )
+                                                }
+                                                StatusPill(
+                                                    label = "${item.remainingPassengers} pax",
+                                                    containerColor = if (item.remainingPassengers > 0) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.surfaceVariant
+                                                    },
+                                                    contentColor = if (item.remainingPassengers > 0) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        InkMuted
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onClick = { passengerBreakdownExpanded = false }
                                     )
                                 }
-                            },
-                            onClick = {
-                                onSelectRoute(r.route.routeId)
-                                routeMenuExpanded = false
                             }
-                        )
+                        }
                     }
                 }
             }
 
-            // FROM Picker
-            ExposedDropdownMenuBox(
-                expanded = originMenuExpanded,
-                onExpandedChange = { originMenuExpanded = it }
-            ) {
-                val originDisplayKm = originStop?.let {
-                    if (uiState.isExpressMode) it.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
-                }
+            // Searchable FROM Picker
+            val originDisplayKm = originStop?.let {
+                if (uiState.isExpressMode) it.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
+            }
+            val originUsesExpress = uiState.isExpressMode && originStop?.expressRegisteredKm != null
+            Box(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = if (originStop != null && originDisplayKm != null) {
-                        "${originStop.stopName} (${MoneyFormatter.formatKm(originDisplayKm)})"
+                        val expSuffix = if (originUsesExpress) " • Express" else ""
+                        "${originStop.stopName} (${MoneyFormatter.formatKm(originDisplayKm)}$expSuffix)"
                     } else {
                         ""
                     },
                     onValueChange = {},
                     readOnly = true,
                     label = { Text(if (uiState.isExpressMode) "From (Express KM)" else "From") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = originMenuExpanded) },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = "Choose From place"
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .background(Color.White, MaterialTheme.shapes.small)
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { showOriginPickerDialog = true }
                         .testTag("calc_origin_dropdown")
                 )
-                ExposedDropdownMenu(
-                    expanded = originMenuExpanded,
-                    onDismissRequest = { originMenuExpanded = false },
-                    modifier = Modifier.background(Color.White)
-                ) {
-                    orderedStops.dropLast(1).forEach { stop ->
-                        val stopKm = if (uiState.isExpressMode) {
-                            stop.expressRegisteredKm ?: stop.stop.routeKmPosition
-                        } else {
-                            stop.stop.routeKmPosition
-                        }
-                        DropdownMenuItem(
-                            text = {
-                                val badge = if (stop.isTerminal) " [Terminal]" else ""
-                                Text("${stop.stopName}$badge (${MoneyFormatter.formatKm(stopKm)})")
-                            },
-                            onClick = {
-                                onSelectOrigin(stop.stop.stopId)
-                                originMenuExpanded = false
-                            }
-                        )
-                    }
-                }
             }
 
-            // TO Picker
-            ExposedDropdownMenuBox(
-                expanded = destMenuExpanded,
-                onExpandedChange = { destMenuExpanded = it }
-            ) {
-                val destDisplayKm = destinationStop?.let {
-                    if (uiState.isExpressMode) it.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
-                }
+            // Searchable TO Picker
+            val destDisplayKm = destinationStop?.let {
+                if (uiState.isExpressMode) it.expressRegisteredKm ?: it.stop.routeKmPosition else it.stop.routeKmPosition
+            }
+            val destUsesExpress = uiState.isExpressMode && destinationStop?.expressRegisteredKm != null
+            Box(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = if (destinationStop != null && destDisplayKm != null) {
-                        "${destinationStop.stopName} (${MoneyFormatter.formatKm(destDisplayKm)})"
+                        val expSuffix = if (destUsesExpress) " • Express" else ""
+                        "${destinationStop.stopName} (${MoneyFormatter.formatKm(destDisplayKm)}$expSuffix)"
                     } else {
                         ""
                     },
                     onValueChange = {},
                     readOnly = true,
                     label = { Text(if (uiState.isExpressMode) "To (Express KM)" else "To") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = destMenuExpanded) },
+                    trailingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = "Choose To place"
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        .background(Color.White, MaterialTheme.shapes.small)
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { showDestPickerDialog = true }
                         .testTag("calc_destination_dropdown")
                 )
-                ExposedDropdownMenu(
-                    expanded = destMenuExpanded,
-                    onDismissRequest = { destMenuExpanded = false },
-                    modifier = Modifier.background(Color.White)
-                ) {
-                    orderedStops.forEach { stop ->
-                        val isAfterOrigin = originStop != null && stop.stop.stopSequence > originStop.stop.stopSequence
-                        val stopKm = if (uiState.isExpressMode) {
-                            stop.expressRegisteredKm ?: stop.stop.routeKmPosition
-                        } else {
-                            stop.stop.routeKmPosition
-                        }
-                        DropdownMenuItem(
-                            text = {
-                                val badge = if (stop.isTerminal) " [Terminal]" else ""
-                                val suffix = if (!isAfterOrigin) " (Before/Same)" else ""
-                                Text("${stop.stopName}$badge (${MoneyFormatter.formatKm(stopKm)})$suffix")
-                            },
-                            enabled = isAfterOrigin,
-                            onClick = {
-                                onSelectDestination(stop.stop.stopId)
-                                destMenuExpanded = false
-                            }
-                        )
-                    }
-                }
             }
 
             // Single Fast Peso-per-KM Discount Toggle
@@ -509,7 +616,7 @@ private fun SelectionPanel(
                             fontWeight = FontWeight.Bold
                         )
                         val effectiveRegularRate = uiState.selectedRoute?.route?.pesoPerKmRate ?: uiState.config.defaultPesoPerKm
-                        val discountedRate = effectiveRegularRate.subtract(uiState.config.discountPerKm).max(java.math.BigDecimal.ZERO)
+                        val discountedRate = effectiveRegularRate.subtract(uiState.config.discountPerKm).max(BigDecimal.ZERO)
                         Text(
                             text = "${MoneyFormatter.formatCurrency(discountedRate, symbol)}/KM (-${MoneyFormatter.formatCurrency(uiState.config.discountPerKm, symbol)}/KM)",
                             style = MaterialTheme.typography.bodySmall,
@@ -545,7 +652,11 @@ private fun SelectionPanel(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Express: ON (Using Express KM)",
+                        text = if (uiState.expressStopsCount > 0) {
+                            "Express: ON (${uiState.expressStopsCount} Express KM stops)"
+                        } else {
+                            "Express: ON (No Express KM set on route)"
+                        },
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -602,6 +713,7 @@ private fun SelectionPanel(
                     Text(
                         text = uiState.passengerCount.toString(),
                         style = MonoMetricMedium,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.testTag("passenger_count_text")
                     )
                     FilledTonalIconButton(
@@ -617,6 +729,268 @@ private fun SelectionPanel(
             }
         }
     }
+
+    if (showOriginPickerDialog) {
+        SearchableStopPickerDialog(
+            title = "Select From Place",
+            subtitle = selectedRoute?.let {
+                "${it.route.routeName} (${if (it.isDescendingOrder) "Highest → Lowest KM" else "Lowest → Highest KM"})"
+            } ?: "",
+            stops = orderedStops.dropLast(1),
+            selectedStopId = originStop?.stop?.stopId,
+            isExpressMode = uiState.isExpressMode,
+            isStopEnabled = { true },
+            disabledHint = { "" },
+            searchTestTag = "calc_origin_search_input",
+            onSelectStop = { stop ->
+                onSelectOrigin(stop.stop.stopId)
+                showOriginPickerDialog = false
+            },
+            onDismiss = { showOriginPickerDialog = false }
+        )
+    }
+
+    if (showDestPickerDialog) {
+        SearchableStopPickerDialog(
+            title = "Select To Place",
+            subtitle = selectedRoute?.let {
+                "${it.route.routeName} (${if (it.isDescendingOrder) "Highest → Lowest KM" else "Lowest → Highest KM"})"
+            } ?: "",
+            stops = orderedStops,
+            selectedStopId = destinationStop?.stop?.stopId,
+            isExpressMode = uiState.isExpressMode,
+            isStopEnabled = { stop ->
+                originStop != null && stop.stop.stopSequence > originStop.stop.stopSequence
+            },
+            disabledHint = { "Before/Same as From" },
+            searchTestTag = "calc_destination_search_input",
+            onSelectStop = { stop ->
+                onSelectDestination(stop.stop.stopId)
+                showDestPickerDialog = false
+            },
+            onDismiss = { showDestPickerDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun SearchableStopPickerDialog(
+    title: String,
+    subtitle: String,
+    stops: List<RouteStopWithPlace>,
+    selectedStopId: Long?,
+    isExpressMode: Boolean,
+    isStopEnabled: (RouteStopWithPlace) -> Boolean,
+    disabledHint: (RouteStopWithPlace) -> String,
+    searchTestTag: String,
+    onSelectStop: (RouteStopWithPlace) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+
+    val filteredStops = remember(stops, searchQuery, isExpressMode) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) {
+            stops
+        } else {
+            stops.filter { stop ->
+                val regKm = MoneyFormatter.formatKm(stop.stop.routeKmPosition).lowercase()
+                val expKm = stop.expressRegisteredKm?.let { MoneyFormatter.formatKm(it).lowercase() }.orEmpty()
+                stop.stopName.lowercase().contains(q) ||
+                    regKm.contains(q) ||
+                    expKm.contains(q)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        titleContentColor = InkDark,
+        textContentColor = InkDark,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = title, fontWeight = FontWeight.Bold)
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search place name or KM...") },
+                    leadingIcon = {
+                        Icon(imageVector = Icons.Rounded.Search, contentDescription = "Search place")
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(imageVector = Icons.Rounded.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White, MaterialTheme.shapes.small)
+                        .testTag(searchTestTag)
+                )
+
+                if (filteredStops.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No matching places found.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = InkMuted
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filteredStops, key = { it.stop.stopId }) { stop ->
+                            val enabled = isStopEnabled(stop)
+                            val isSelected = stop.stop.stopId == selectedStopId
+                            val hasExpress = stop.expressRegisteredKm != null
+                            val activeExpress = isExpressMode && hasExpress
+                            val displayedKm = if (activeExpress) {
+                                stop.expressRegisteredKm!!
+                            } else {
+                                stop.stop.routeKmPosition
+                            }
+
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = when {
+                                    isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                    enabled -> Color.White
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                },
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable(enabled = enabled) { onSelectStop(stop) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "${stop.stop.stopSequence}. ${stop.stopName}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (enabled) InkDark else InkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                        val subParts = buildList {
+                                            if (stop.isTerminal) add("Terminal")
+                                            if (!enabled) {
+                                                val hint = disabledHint(stop)
+                                                if (hint.isNotBlank()) add(hint)
+                                            } else if (hasExpress) {
+                                                if (activeExpress) {
+                                                    add("Reg: ${MoneyFormatter.formatKm(stop.stop.routeKmPosition)}")
+                                                } else {
+                                                    add("Express: ${MoneyFormatter.formatKm(stop.expressRegisteredKm!!)}")
+                                                }
+                                            }
+                                        }
+                                        if (subParts.isNotEmpty()) {
+                                            Text(
+                                                text = subParts.joinToString(" • "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (activeExpress) MaterialTheme.colorScheme.secondary else InkMuted
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (activeExpress) {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLow
+                                        }
+                                    ) {
+                                        Text(
+                                            text = if (activeExpress) {
+                                                "${MoneyFormatter.formatKm(displayedKm)} EXP"
+                                            } else {
+                                                MoneyFormatter.formatKm(displayedKm)
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (activeExpress) {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            } else if (enabled) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                InkMuted
+                                            },
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 @Composable
@@ -643,11 +1017,11 @@ private fun SimpleBigFarePanel(
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val isCompactCard = maxWidth < 330.dp
                         val placeSize = if (isCompactCard) 20.sp else 24.sp
-                        val kmSize = if (isCompactCard) 18.sp else 20.sp
-                        val fareSize = if (isCompactCard) 34.sp else 42.sp
+                        val kmSize = if (isCompactCard) 20.sp else 23.sp
+                        val fareSize = if (isCompactCard) 36.sp else 44.sp
 
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            // FROM (Big)
+                            // FROM (Big + Bolder KM)
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -680,17 +1054,36 @@ private fun SimpleBigFarePanel(
                                     }
                                     Surface(
                                         shape = MaterialTheme.shapes.small,
-                                        color = MaterialTheme.colorScheme.primaryContainer
+                                        color = if (result.isOriginExpressKm) {
+                                            MaterialTheme.colorScheme.tertiaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        }
                                     ) {
-                                        Text(
-                                            text = MoneyFormatter.formatKm(result.originKm),
-                                            fontSize = kmSize,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier
-                                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                                .testTag("calc_from_km_text")
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            if (result.isOriginExpressKm) {
+                                                Text(
+                                                    text = "EXPRESS KM",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                            Text(
+                                                text = MoneyFormatter.formatKm(result.originKm),
+                                                fontSize = kmSize,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (result.isOriginExpressKm) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                                },
+                                                modifier = Modifier.testTag("calc_from_km_text")
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -707,7 +1100,7 @@ private fun SimpleBigFarePanel(
                                 )
                             }
 
-                            // TO (Big)
+                            // TO (Big + Bolder KM)
                             Surface(
                                 shape = MaterialTheme.shapes.medium,
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -740,24 +1133,43 @@ private fun SimpleBigFarePanel(
                                     }
                                     Surface(
                                         shape = MaterialTheme.shapes.small,
-                                        color = MaterialTheme.colorScheme.secondaryContainer
+                                        color = if (result.isDestinationExpressKm) {
+                                            MaterialTheme.colorScheme.tertiaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.secondaryContainer
+                                        }
                                     ) {
-                                        Text(
-                                            text = MoneyFormatter.formatKm(result.destinationKm),
-                                            fontSize = kmSize,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                            modifier = Modifier
-                                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                                .testTag("calc_to_km_text")
-                                        )
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        ) {
+                                            if (result.isDestinationExpressKm) {
+                                                Text(
+                                                    text = "EXPRESS KM",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                                )
+                                            }
+                                            Text(
+                                                text = MoneyFormatter.formatKm(result.destinationKm),
+                                                fontSize = kmSize,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (result.isDestinationExpressKm) {
+                                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                },
+                                                modifier = Modifier.testTag("calc_to_km_text")
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
-                            // BIG FARE DISPLAY
+                            // BIG BOLDER FARE DISPLAY
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -775,12 +1187,12 @@ private fun SimpleBigFarePanel(
                                     Text(
                                         text = "FARE",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                     if (result.minimumFareApplied) {
-                                        val minLabel = if (result.minimumKm > java.math.BigDecimal.ZERO) {
+                                        val minLabel = if (result.minimumKm > BigDecimal.ZERO) {
                                             "Min. (≤ ${MoneyFormatter.formatKm(result.minimumKm)})"
                                         } else {
                                             "Min. Fare"
@@ -821,7 +1233,8 @@ private fun SimpleBigFarePanel(
                                     text = MoneyFormatter.formatCurrency(result.totalAmount, symbol),
                                     style = FareDisplayHero.copy(
                                         fontSize = fareSize,
-                                        lineHeight = fareSize * 1.15f
+                                        lineHeight = fareSize * 1.15f,
+                                        fontWeight = FontWeight.Black
                                     ),
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
@@ -837,7 +1250,7 @@ private fun SimpleBigFarePanel(
                             text = "Grouped into: ${activeTrip.trip.tripName} • Trip Gross ${MoneyFormatter.formatCurrency(activeTrip.totalGross, symbol)}",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.testTag("calc_active_trip_summary")
                         )
                     }

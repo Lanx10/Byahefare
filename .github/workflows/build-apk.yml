@@ -35,9 +35,10 @@ jobs:
 
       - name: Prepare debug keystore
         run: |
-          if [ -f debug.keystore.base64 ] && base64 -d debug.keystore.base64 > debug.keystore 2>/dev/null; then
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64"
-            keytool -list -keystore debug.keystore -storepass android >/dev/null
+            keytool -list -v -keystore debug.keystore -storepass android | grep -F "5A:94:24:7E:81:DD:5F:20:2D:74:7D:BF:70:FD:98:30:11:32:42:28:F1:FF:59:50:AA:1C:BF:D8:16:77:63:ED" >/dev/null
           else
             rm -f debug.keystore
             keytool -genkeypair -v -keystore debug.keystore \
@@ -51,11 +52,15 @@ jobs:
         run: |
           BASE_VER=$(grep -m1 -E '^## v[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md | sed -E 's/^## v([0-9]+\.[0-9]+\.[0-9]+).*/\1/' || true)
           if [ -z "$BASE_VER" ]; then
-            BASE_VER="1.7.0"
+            BASE_VER="1.9.0"
+          fi
+          BASE_CODE=$(grep -m1 -E 'versionCode = ciVersionCode \?: [0-9]+' app/build.gradle.kts | sed -E 's/.*\?: ([0-9]+).*/\1/' || true)
+          if [ -z "$BASE_CODE" ]; then
+            BASE_CODE="10900"
           fi
           MAJOR_MINOR=$(echo "$BASE_VER" | awk -F. '{print $1 "." $2}')
           VERSION_NAME="${MAJOR_MINOR}.${{ github.run_number }}"
-          VERSION_CODE="$((100 + ${{ github.run_number }}))"
+          VERSION_CODE="$((BASE_CODE + ${{ github.run_number }}))"
           TAG_NAME="v${VERSION_NAME}"
           APK_FILENAME="ByaheFare-${TAG_NAME}.apk"
 
@@ -109,7 +114,7 @@ jobs:
             echo "### APK Verification"
             echo "- File: \`${{ steps.meta.outputs.apk_filename }}\`"
             echo "- SHA-256: \`${{ steps.verify.outputs.sha256 }}\`"
-            echo "- Install note: If upgrading from an older v1.0 build and Android says *package appears to be invalid*, export a JSON backup in Settings first, uninstall the old app, then install this APK."
+            echo "- In-place update: Signed with consistent project keystore and monotonic build number (${{ steps.meta.outputs.version_code }}) so it updates directly over earlier v1.7+ / v1.8+ / v1.9+ builds without uninstalling."
           } > release_notes.md
 
       - name: Upload APK artifact

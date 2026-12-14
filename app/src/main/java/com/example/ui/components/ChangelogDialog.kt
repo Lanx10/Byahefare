@@ -48,6 +48,15 @@ data class LocalChangelogVersion(
 
 val BUILTIN_APP_CHANGELOG: List<LocalChangelogVersion> = listOf(
     LocalChangelogVersion(
+        version = "v1.9.0",
+        title = "Trip Route Title, Onboard Head Count & Searchable Stops",
+        highlights = listOf(
+            "Replaced duplicate Calculator Route dropdown with active Trip's Route Title banner.",
+            "Added Onboard Passenger Count by Place dropdown ordered by route, subtracting dropped-off passengers at each To stop.",
+            "Added search bars inside From & To pickers, bolder KM & Fare readouts, Express KM highlight, and smoother in-place APK updates."
+        )
+    ),
+    LocalChangelogVersion(
         version = "v1.8.0",
         title = "Terminals, Directional Routes & Route-First Trips",
         highlights = listOf(

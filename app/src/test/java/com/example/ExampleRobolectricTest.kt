@@ -452,12 +452,189 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `onboard passenger head count subtracts dropped passengers at To stop on ascending and descending routes`() = runTest {
+        repository.ensureInitialized()
+        val cfg = repository.fareConfig.first()
+
+        // Create Iba Terminal (275 KM, Express 312 KM) & Calamba Terminal (00 KM)
+        repository.saveTerminal(
+            editingId = null,
+            terminalName = "Calamba Terminal",
+            registeredKm = BigDecimal("00"),
+            description = "Origin hub",
+            isActive = true
+        ).getOrThrow()
+        repository.saveTerminal(
+            editingId = null,
+            terminalName = "Iba Terminal",
+            registeredKm = BigDecimal("275"),
+            expressRegisteredKm = BigDecimal("312"),
+            description = "Destination hub",
+            isActive = true
+        ).getOrThrow()
+
+        val terminals = repository.allTerminals.first()
+        val calambaTerm = terminals.first { it.terminalName == "Calamba Terminal" }
+        val ibaTerm = terminals.first { it.terminalName == "Iba Terminal" }
+        val dau = repository.allPlaces.first().first { it.placeName == "Dau" } // 90 KM
+        val tarlac = repository.allPlaces.first().first { it.placeName == "Tarlac City" } // 130 KM
+
+        val routeId = repository.saveRoute(
+            editingRouteId = null,
+            routeCode = "ZMB-01",
+            routeName = "Calamba Terminal – Iba Terminal",
+            startTerminalId = calambaTerm.terminalId,
+            endTerminalId = ibaTerm.terminalId,
+            pesoPerKmRate = null,
+            isActive = true,
+            stops = listOf(
+                RouteStopDraft(placeId = dau.placeId, placeName = dau.placeName, routeKmPosition = dau.registeredKm),
+                RouteStopDraft(placeId = tarlac.placeId, placeName = tarlac.placeName, routeKmPosition = tarlac.registeredKm)
+            )
+        ).getOrThrow()
+
+        val tripId = repository.saveTrip(null, "Morning Zambales", routeId = routeId).getOrThrow()
+        val route = repository.allRoutes.first().first { it.route.routeId == routeId }
+        val stops = route.orderedStops // [Calamba (00), Dau (90), Tarlac (130), Iba (275)]
+
+        // Express fare calculation from Calamba (00) to Iba (312 Express KM instead of 275 regular)
+        val expressCalc = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = routeId,
+                routeName = route.route.routeName,
+                originPlaceId = stops[0].effectivePlaceOrTerminalRefId,
+                originName = stops[0].stopName,
+                originSequence = stops[0].stop.stopSequence,
+                originKm = stops[0].stop.routeKmPosition,
+                isOriginExpressKm = false,
+                destinationPlaceId = stops[3].effectivePlaceOrTerminalRefId,
+                destinationName = stops[3].stopName,
+                destinationSequence = stops[3].stop.stopSequence,
+                destinationKm = stops[3].expressRegisteredKm!!,
+                isDestinationExpressKm = true,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
+                roundingMethod = cfg.roundingMethod,
+                passengerCategoryName = "Regular",
+                isDiscountApplied = false,
+                discountPerKm = cfg.discountPerKm,
+                isExpressMode = true,
+                passengerCount = 3
+            )
+        ) as FareCalculationResult.Valid
+
+        assertEquals(BigDecimal("312.00"), expressCalc.destinationKm)
+        assertTrue(expressCalc.isDestinationExpressKm)
+        assertTrue(!expressCalc.isOriginExpressKm)
+
+        // Ticket 1: Calamba -> Tarlac City (3 pax)
+        val t1Calc = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = routeId,
+                routeName = route.route.routeName,
+                originPlaceId = stops[0].effectivePlaceOrTerminalRefId,
+                originName = stops[0].stopName,
+                originSequence = stops[0].stop.stopSequence,
+                originKm = stops[0].stop.routeKmPosition,
+                destinationPlaceId = stops[2].effectivePlaceOrTerminalRefId,
+                destinationName = stops[2].stopName,
+                destinationSequence = stops[2].stop.stopSequence,
+                destinationKm = stops[2].stop.routeKmPosition,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
+                roundingMethod = cfg.roundingMethod,
+                passengerCount = 3
+            )
+        ) as FareCalculationResult.Valid
+        repository.issueTicket(t1Calc, stops[0].effectivePlaceOrTerminalRefId, stops[2].effectivePlaceOrTerminalRefId, cfg, tripId).getOrThrow()
+
+        // Ticket 2: Calamba -> Dau (4 pax)
+        val t2Calc = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = routeId,
+                routeName = route.route.routeName,
+                originPlaceId = stops[0].effectivePlaceOrTerminalRefId,
+                originName = stops[0].stopName,
+                originSequence = stops[0].stop.stopSequence,
+                originKm = stops[0].stop.routeKmPosition,
+                destinationPlaceId = stops[1].effectivePlaceOrTerminalRefId,
+                destinationName = stops[1].stopName,
+                destinationSequence = stops[1].stop.stopSequence,
+                destinationKm = stops[1].stop.routeKmPosition,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
+                roundingMethod = cfg.roundingMethod,
+                passengerCount = 4
+            )
+        ) as FareCalculationResult.Valid
+        repository.issueTicket(t2Calc, stops[0].effectivePlaceOrTerminalRefId, stops[1].effectivePlaceOrTerminalRefId, cfg, tripId).getOrThrow()
+
+        // Ticket 3: Dau -> Iba Terminal (2 pax, Express)
+        val t3Calc = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = routeId,
+                routeName = route.route.routeName,
+                originPlaceId = stops[1].effectivePlaceOrTerminalRefId,
+                originName = stops[1].stopName,
+                originSequence = stops[1].stop.stopSequence,
+                originKm = stops[1].stop.routeKmPosition,
+                destinationPlaceId = stops[3].effectivePlaceOrTerminalRefId,
+                destinationName = stops[3].stopName,
+                destinationSequence = stops[3].stop.stopSequence,
+                destinationKm = stops[3].expressRegisteredKm!!,
+                isDestinationExpressKm = true,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
+                roundingMethod = cfg.roundingMethod,
+                isExpressMode = true,
+                passengerCount = 2
+            )
+        ) as FareCalculationResult.Valid
+        repository.issueTicket(t3Calc, stops[1].effectivePlaceOrTerminalRefId, stops[3].effectivePlaceOrTerminalRefId, cfg, tripId).getOrThrow()
+
+        val trip = repository.allTripsWithTickets.first().first { it.trip.tripId == tripId }
+        val breakdown = com.example.ui.viewmodel.computePlacePassengerBreakdown(
+            orderedStops = stops,
+            tickets = trip.tickets,
+            isExpressMode = true
+        )
+
+        // Calamba: +7 boarded -> 7 onboard
+        assertEquals(7, breakdown[0].remainingPassengers)
+        assertEquals(7, breakdown[0].boardingCount)
+        assertEquals(0, breakdown[0].droppingCount)
+
+        // Dau: -4 dropped (T2), +2 boarded (T3) -> 3 + 2 = 5 onboard
+        assertEquals(5, breakdown[1].remainingPassengers)
+        assertEquals(2, breakdown[1].boardingCount)
+        assertEquals(4, breakdown[1].droppingCount)
+
+        // Tarlac City: -3 dropped (T1) -> 2 onboard
+        assertEquals(2, breakdown[2].remainingPassengers)
+        assertEquals(3, breakdown[2].droppingCount)
+
+        // Iba Terminal (Express KM 312): -2 dropped (T3) -> 0 onboard
+        assertEquals(0, breakdown[3].remainingPassengers)
+        assertEquals(2, breakdown[3].droppingCount)
+        assertEquals(BigDecimal("312.00"), breakdown[3].effectiveKm.setScale(2))
+        assertTrue(breakdown[3].isUsingExpressKm)
+    }
+
+    @Test
     fun `github version comparison detects newer releases accurately`() {
-        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.8.0", "v1.8.1"))
-        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.8.0", "v2.0.0"))
-        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.8.0", "v1.8.0"))
-        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.8.0", "v1.7.9"))
-        assertEquals("1.8.0", BuildConfig.VERSION_NAME)
-        assertEquals(9, BuildConfig.VERSION_CODE)
+        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.9.0", "v1.9.1"))
+        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.9.0", "v2.0.0"))
+        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.9.0", "v1.9.0"))
+        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.9.0", "v1.8.0"))
+        assertEquals("1.9.0", BuildConfig.VERSION_NAME)
+        assertEquals(10900, BuildConfig.VERSION_CODE)
     }
 }

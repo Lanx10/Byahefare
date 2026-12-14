@@ -4,6 +4,13 @@ All notable updates and APK releases for **ByaheFare** are documented here so ev
 
 ---
 
+## v1.9.0 — Trip Route Title, Onboard Passenger Dropdown, Searchable Pickers & Bold Fare UI
+- **Trip-Linked Route Title**: Removed the duplicate Route dropdown from the Fare Calculator and replaced it with a clear Route Title banner inside Current Trip Group.
+- **Onboard Passenger Head Count by Place**: Added a per-place passenger count dropdown inside Current Trip Group (ordered matching the route: Lowest → Highest or Highest → Lowest KM), automatically subtracting dropped-off passengers at their `"To"` stop so only present onboard passengers are counted.
+- **Searchable From & To Stop Pickers**: Added a pure-white search bar inside both From and To stop pickers for fast stop lookup by name or KM.
+- **Express KM Highlight & Bolder KM/Fare**: Fixed Poppins bold font synthesis and made FROM/TO registered KM badges, EXPRESS KM indicators, and total Fare display noticeably bolder.
+- **Seamless In-Place APK Updates**: Aligned monotonic build version numbering (`10900+`) and keystore verification across AI Studio and GitHub builds so updates install directly over previous builds without uninstalling.
+
 ## v1.8.0 — Terminals, Directional Route Ordering & Route-First Trips
 - **Terminals Management**: Added a dedicated **Terminals** section with Registered KM (and optional Express KM) for bus terminals used as Route origins and destinations.
 - **Automatic Route Stop Ordering**: Routes pick a **Starting Terminal** and **Ending Terminal**, automatically ordering all intermediate places from **Lowest → Highest KM** when starting at the lower KM terminal, or **Highest → Lowest KM** when starting at the higher KM terminal.

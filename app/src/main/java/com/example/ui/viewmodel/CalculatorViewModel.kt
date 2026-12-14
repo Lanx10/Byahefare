@@ -27,6 +27,15 @@ data class TicketRecordedNotice(
     val isExpress: Boolean
 )
 
+data class StopPassengerCountItem(
+    val stop: RouteStopWithPlace,
+    val effectiveKm: java.math.BigDecimal,
+    val isUsingExpressKm: Boolean,
+    val remainingPassengers: Int,
+    val boardingCount: Int,
+    val droppingCount: Int
+)
+
 data class CalculatorUiState(
     val activeRoutes: List<RouteWithStops> = emptyList(),
     val config: FareConfigEntity = FareConfigEntity(),
@@ -35,11 +44,13 @@ data class CalculatorUiState(
     val selectedDestinationStop: RouteStopWithPlace? = null,
     val isDiscountApplied: Boolean = false,
     val isExpressMode: Boolean = false,
+    val expressStopsCount: Int = 0,
     val passengerCount: Int = 1,
     val calculationResult: FareCalculationResult? = null,
     val trips: List<TripWithTickets> = emptyList(),
     val filteredTrips: List<TripWithTickets> = emptyList(),
     val selectedTrip: TripWithTickets? = null,
+    val placePassengerBreakdown: List<StopPassengerCountItem> = emptyList(),
     val ungroupedTickets: List<TicketEntity> = emptyList(),
     val tickets: List<TicketEntity> = emptyList(),
     val ticketSearchQuery: String = "",
@@ -113,8 +124,10 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         val allTickets = data.tickets
 
         val activeTrip = trips.firstOrNull { it.trip.tripId == tfb.tripId } ?: trips.firstOrNull()
-        val route = routes.firstOrNull { it.route.routeId == sel.routeId }
-            ?: activeTrip?.trip?.routeId?.let { tripRouteId -> routes.firstOrNull { it.route.routeId == tripRouteId } }
+        val route = activeTrip?.trip?.routeId?.let { tripRouteId ->
+            routes.firstOrNull { it.route.routeId == tripRouteId }
+        }
+            ?: routes.firstOrNull { it.route.routeId == sel.routeId }
             ?: routes.firstOrNull()
         val orderedStops = route?.orderedStops ?: emptyList()
 
@@ -133,16 +146,12 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
 
         val calcResult = if (route != null && originStop != null && destinationStop != null) {
             val effectiveRate = route.route.pesoPerKmRate ?: config.defaultPesoPerKm
-            val effectiveOriginKm = if (sel.isExpressMode) {
-                originStop.expressRegisteredKm ?: originStop.stop.routeKmPosition
-            } else {
-                originStop.stop.routeKmPosition
-            }
-            val effectiveDestKm = if (sel.isExpressMode) {
-                destinationStop.expressRegisteredKm ?: destinationStop.stop.routeKmPosition
-            } else {
-                destinationStop.stop.routeKmPosition
-            }
+            val originExpKm = originStop.expressRegisteredKm
+            val destExpKm = destinationStop.expressRegisteredKm
+            val originUsesExpress = sel.isExpressMode && originExpKm != null
+            val destUsesExpress = sel.isExpressMode && destExpKm != null
+            val effectiveOriginKm = if (originUsesExpress) originExpKm!! else originStop.stop.routeKmPosition
+            val effectiveDestKm = if (destUsesExpress) destExpKm!! else destinationStop.stop.routeKmPosition
             FareCalculatorEngine.calculate(
                 FareCalculationInput(
                     routeId = route.route.routeId,
@@ -151,10 +160,12 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
                     originName = originStop.stopName,
                     originSequence = originStop.stop.stopSequence,
                     originKm = effectiveOriginKm,
+                    isOriginExpressKm = originUsesExpress,
                     destinationPlaceId = destinationStop.effectivePlaceOrTerminalRefId,
                     destinationName = destinationStop.stopName,
                     destinationSequence = destinationStop.stop.stopSequence,
                     destinationKm = effectiveDestKm,
+                    isDestinationExpressKm = destUsesExpress,
                     effectiveRatePerKm = effectiveRate,
                     usesCustomRouteRate = route.route.pesoPerKmRate != null,
                     minimumFare = config.minimumFare,
@@ -173,6 +184,12 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         } else {
             FareCalculationResult.Invalid("Select valid From and To stops.")
         }
+
+        val breakdown = computePlacePassengerBreakdown(
+            orderedStops = orderedStops,
+            tickets = activeTrip?.tickets ?: emptyList(),
+            isExpressMode = sel.isExpressMode
+        )
 
         val tq = tfb.ticketQuery.trim().lowercase()
         val filteredTickets = allTickets.filter { t ->
@@ -210,11 +227,13 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
             selectedDestinationStop = destinationStop,
             isDiscountApplied = sel.isDiscountApplied,
             isExpressMode = sel.isExpressMode,
+            expressStopsCount = orderedStops.count { it.expressRegisteredKm != null },
             passengerCount = sel.passengerCount,
             calculationResult = calcResult,
             trips = trips,
             filteredTrips = filteredTrips,
             selectedTrip = activeTrip,
+            placePassengerBreakdown = breakdown,
             ungroupedTickets = ungrouped,
             tickets = filteredTickets,
             ticketSearchQuery = tfb.ticketQuery,
@@ -429,4 +448,69 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         val message: String?,
         val error: String?
     )
+}
+
+internal fun computePlacePassengerBreakdown(
+    orderedStops: List<RouteStopWithPlace>,
+    tickets: List<TicketEntity>,
+    isExpressMode: Boolean
+): List<StopPassengerCountItem> {
+    if (orderedStops.isEmpty()) return emptyList()
+
+    data class TicketSegment(val originIdx: Int, val destIdx: Int, val pax: Int)
+
+    val validSegments = tickets.mapNotNull { ticket ->
+        val originIdx = findStopIndexForTicket(
+            stops = orderedStops,
+            placeOrTerminalId = ticket.originPlaceId,
+            snapshotName = ticket.originNameSnapshot
+        )
+        val destIdx = findStopIndexForTicket(
+            stops = orderedStops,
+            placeOrTerminalId = ticket.destinationPlaceId,
+            snapshotName = ticket.destinationNameSnapshot
+        )
+        if (originIdx >= 0 && destIdx > originIdx && ticket.passengerCount > 0) {
+            TicketSegment(originIdx, destIdx, ticket.passengerCount)
+        } else {
+            null
+        }
+    }
+
+    return orderedStops.mapIndexed { index, stop ->
+        val expKm = stop.expressRegisteredKm
+        val usingExpress = isExpressMode && expKm != null
+        val effectiveKm = if (usingExpress) expKm!! else stop.stop.routeKmPosition
+
+        val boarding = validSegments.sumOf { if (it.originIdx == index) it.pax else 0 }
+        val dropping = validSegments.sumOf { if (it.destIdx == index) it.pax else 0 }
+        // Present / remaining passengers onboard at this place: boarded at or before index, and To drop-off is strictly after index
+        val remaining = validSegments.sumOf { if (it.originIdx <= index && index < it.destIdx) it.pax else 0 }
+
+        StopPassengerCountItem(
+            stop = stop,
+            effectiveKm = effectiveKm,
+            isUsingExpressKm = usingExpress,
+            remainingPassengers = remaining,
+            boardingCount = boarding,
+            droppingCount = dropping
+        )
+    }
+}
+
+private fun findStopIndexForTicket(
+    stops: List<RouteStopWithPlace>,
+    placeOrTerminalId: Long?,
+    snapshotName: String
+): Int {
+    val cleanName = snapshotName.trim()
+    if (cleanName.isNotEmpty()) {
+        val byName = stops.indexOfFirst { it.stopName.trim().equals(cleanName, ignoreCase = true) }
+        if (byName >= 0) return byName
+    }
+    if (placeOrTerminalId != null) {
+        val byId = stops.indexOfFirst { it.effectivePlaceOrTerminalRefId == placeOrTerminalId }
+        if (byId >= 0) return byId
+    }
+    return -1
 }

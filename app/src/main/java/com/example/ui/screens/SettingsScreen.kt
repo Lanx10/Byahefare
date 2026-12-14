@@ -648,7 +648,7 @@ fun SettingsScreen(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Text(
-                                text = "Install tip: If Android shows \"package appears to be invalid\" when updating from an older v1.0 APK, export a JSON backup below, uninstall the old app, then install the new versioned APK (and check Samsung Settings → Security → Auto Blocker).",
+                                text = "Update install: APKs v1.7+ and v1.9+ share the same signing key and higher build numbers, so you can tap Update directly without uninstalling. (If upgrading from an older v1.0 build with a different key, export a JSON backup first.)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(10.dp)

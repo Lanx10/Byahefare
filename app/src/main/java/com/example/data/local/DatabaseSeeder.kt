@@ -92,9 +92,14 @@ object DatabaseSeeder {
             }
             if (tripDao.getAllTripsSync().isEmpty()) {
                 val now = System.currentTimeMillis()
+                val firstRoute = database.routeDao().getAllRoutesSync().firstOrNull()
                 tripDao.insertTrip(
                     TripEntity(
                         tripName = "Trip 1",
+                        routeId = firstRoute?.routeId,
+                        routeNameSnapshot = firstRoute?.routeName ?: "",
+                        startTerminalNameSnapshot = firstRoute?.originName ?: "",
+                        endTerminalNameSnapshot = firstRoute?.destinationName ?: "",
                         notes = "Default active trip",
                         isActive = true,
                         createdAt = now,

@@ -397,7 +397,6 @@ fun ByaheFareApp() {
                                         onSuccess = onSuccess
                                     )
                                 },
-                                onSelectRoute = calculatorVm::selectRoute,
                                 onSelectOrigin = calculatorVm::selectOriginStop,
                                 onSelectDestination = calculatorVm::selectDestinationStop,
                                 onSetDiscountApplied = calculatorVm::setDiscountApplied,
