@@ -338,10 +338,20 @@ data class RouteWithStops(
     val orderedStops: List<RouteStopWithPlace>
         get() = stops.sortedBy { it.stop.stopSequence }
 
+    val placeOnlyStops: List<RouteStopWithPlace>
+        get() = orderedStops.filter { !it.isTerminal }
+
     val isDescendingOrder: Boolean
         get() {
-            val firstKm = orderedStops.firstOrNull()?.stop?.routeKmPosition
-            val lastKm = orderedStops.lastOrNull()?.stop?.routeKmPosition
+            if (startTerminal != null && endTerminal != null &&
+                startTerminal.registeredKm != endTerminal.registeredKm
+            ) {
+                return startTerminal.registeredKm > endTerminal.registeredKm
+            }
+            val firstKm = placeOnlyStops.firstOrNull()?.stop?.routeKmPosition
+                ?: orderedStops.firstOrNull()?.stop?.routeKmPosition
+            val lastKm = placeOnlyStops.lastOrNull()?.stop?.routeKmPosition
+                ?: orderedStops.lastOrNull()?.stop?.routeKmPosition
             return if (firstKm != null && lastKm != null) firstKm > lastKm else false
         }
 }

@@ -4,6 +4,12 @@ All notable updates and APK releases for **ByaheFare** are documented here so ev
 
 ---
 
+## v1.10.0 — Official Calamba–Iba 71-Place Dataset & Terminal-Free From/To Pickers
+- **Removed Old Example Data**: Cleared placeholder routes and stops (`Dau`, `Tarlac City`, `Pasay Terminal`, etc.) and replaced them with the official **71 registered places** from `0 KM` (`Calamba / Turbina / Sta. Rosa`) to `275 KM` (`Iba`).
+- **Calamba & Iba Terminals**: Added **Calamba Terminal (`00 KM`)** and **Iba Terminal (`275 KM`)** along with bidirectional `Calamba Terminal – Iba Terminal` (`CAL-IBA`) and `Iba Terminal – Calamba Terminal` (`IBA-CAL`) routes.
+- **Terminals Excluded from Calculator From/To**: Terminals define route direction (`Lowest → Highest` or `Highest → Lowest KM`) and route bounds when creating routes, and are automatically excluded from `From` and `To` picks and onboard breakdown in the Ticket Calculator.
+- **Searchable Route Stop Picker & Auto-Fill**: Added a searchable place selector and one-tap `"Auto-Add All Places Between Terminals"` button when building or editing routes.
+
 ## v1.9.0 — Trip Route Title, Onboard Passenger Dropdown, Searchable Pickers & Bold Fare UI
 - **Trip-Linked Route Title**: Removed the duplicate Route dropdown from the Fare Calculator and replaced it with a clear Route Title banner inside Current Trip Group.
 - **Onboard Passenger Head Count by Place**: Added a per-place passenger count dropdown inside Current Trip Group (ordered matching the route: Lowest → Highest or Highest → Lowest KM), automatically subtracting dropped-off passengers at their `"To"` stop so only present onboard passengers are counted.

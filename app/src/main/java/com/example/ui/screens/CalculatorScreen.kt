@@ -233,7 +233,7 @@ private fun SelectionPanel(
 
     val selectedTrip = uiState.selectedTrip
     val selectedRoute = uiState.selectedRoute
-    val orderedStops = selectedRoute?.orderedStops ?: emptyList()
+    val orderedStops = selectedRoute?.placeOnlyStops ?: emptyList()
     val originStop = uiState.selectedOriginStop
     val destinationStop = uiState.selectedDestinationStop
     val symbol = uiState.config.currencySymbol

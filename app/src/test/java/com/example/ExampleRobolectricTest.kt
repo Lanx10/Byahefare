@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -51,44 +52,83 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `seeding populates sample routes and allows registering 00 km place while protecting in-use place`() = runTest {
+    fun `seeding populates 71 official places, Calamba and Iba terminals, bidirectional terminal-free routes, and protects in-use places`() = runTest {
         repository.ensureInitialized()
         val places = repository.allPlaces.first()
+        val terminals = repository.allTerminals.first()
         val routes = repository.allRoutes.first()
-        assertTrue(places.isNotEmpty())
-        assertTrue(routes.any { it.route.routeName == "Pasay City – Lingayen" })
+        val trips = repository.allTripsWithTickets.first()
+
+        val placesSortedByKm = places.sortedBy { it.registeredKm }
+        assertEquals(71, placesSortedByKm.size)
+        assertTrue(placesSortedByKm.none { it.placeName == "Dau" || it.placeName == "Tarlac City" || it.placeName == "Lingayen" })
+        assertEquals(BigDecimal("0.00"), placesSortedByKm.first().registeredKm.setScale(2))
+        assertEquals("Calamba / Turbina / Sta. Rosa", placesSortedByKm.first().placeName)
+        assertEquals(BigDecimal("275.00"), placesSortedByKm.last().registeredKm.setScale(2))
+        assertEquals("Iba", placesSortedByKm.last().placeName)
+
+        assertEquals(2, terminals.size)
+        val calambaTerminal = terminals.first { it.terminalName == "Calamba Terminal" }
+        val ibaTerminal = terminals.first { it.terminalName == "Iba Terminal" }
+        assertEquals(BigDecimal("0.00"), calambaTerminal.registeredKm.setScale(2))
+        assertEquals(BigDecimal("275.00"), ibaTerminal.registeredKm.setScale(2))
+
+        val calToIba = routes.first { it.route.routeCode == "CAL-IBA" }
+        val ibaToCal = routes.first { it.route.routeCode == "IBA-CAL" }
+        assertEquals("Calamba Terminal – Iba Terminal", calToIba.route.routeName)
+        assertEquals("Iba Terminal – Calamba Terminal", ibaToCal.route.routeName)
+        assertFalse(calToIba.isDescendingOrder)
+        assertTrue(ibaToCal.isDescendingOrder)
+
+        // Terminals are NEVER included in From/To pickable stops
+        assertEquals(71, calToIba.placeOnlyStops.size)
+        assertEquals(71, calToIba.orderedStops.size)
+        assertTrue(calToIba.orderedStops.none { it.isTerminal })
+        assertEquals("Calamba / Turbina / Sta. Rosa", calToIba.placeOnlyStops.first().stopName)
+        assertEquals("Iba", calToIba.placeOnlyStops.last().stopName)
+
+        assertEquals(71, ibaToCal.placeOnlyStops.size)
+        assertTrue(ibaToCal.orderedStops.none { it.isTerminal })
+        assertEquals("Iba", ibaToCal.placeOnlyStops.first().stopName)
+        assertEquals("Calamba / Turbina / Sta. Rosa", ibaToCal.placeOnlyStops.last().stopName)
+
+        assertTrue(trips.any { it.trip.tripName == "Trip 1" && it.trip.routeId == calToIba.route.routeId })
 
         val saveZeroRes = repository.savePlace(
             editingId = null,
-            placeName = "Origin Terminal Zero",
+            placeName = "Additional Zero KM Stop",
             registeredKm = BigDecimal("00"),
-            description = "00 KM origin marker",
+            description = "00 KM test stop",
             isActive = true
         )
         assertTrue(saveZeroRes.isSuccess)
 
-        val dau = places.first { it.placeName == "Dau" }
-        val deleteResult = repository.deletePlace(dau.placeId)
+        val sanFernando = places.first { it.placeName == "San Fernando" }
+        val deleteResult = repository.deletePlace(sanFernando.placeId)
         assertTrue(deleteResult.isFailure)
     }
 
     @Test
     fun `backup export validate and restore round trip preserves data and catches tampering`() = runTest {
         repository.ensureInitialized()
+        val places = repository.allPlaces.first()
+        val sanFernando = places.first { it.placeName == "San Fernando" } // 131 KM
+        val iba = places.first { it.placeName == "Iba" } // 275 KM
+        val route = repository.allRoutes.first().first { it.route.routeCode == "CAL-IBA" }
 
-        // Issue a ticket before exporting
+        // Issue a ticket before exporting: 144 KM * 1.50 * 2 = 432.00
         val calc = FareCalculatorEngine.calculate(
             FareCalculationInput(
-                routeId = 1L,
-                routeName = "Pasay City – Lingayen",
-                originPlaceId = 3L,
-                originName = "Dau",
-                originSequence = 2,
-                originKm = BigDecimal("90.00"),
-                destinationPlaceId = 6L,
-                destinationName = "Lingayen",
-                destinationSequence = 5,
-                destinationKm = BigDecimal("220.00"),
+                routeId = route.route.routeId,
+                routeName = route.route.routeName,
+                originPlaceId = sanFernando.placeId,
+                originName = sanFernando.placeName,
+                originSequence = 4,
+                originKm = sanFernando.registeredKm,
+                destinationPlaceId = iba.placeId,
+                destinationName = iba.placeName,
+                destinationSequence = 71,
+                destinationKm = iba.registeredKm,
                 effectiveRatePerKm = BigDecimal("1.50"),
                 usesCustomRouteRate = false,
                 minimumFare = BigDecimal("15.00"),
@@ -101,20 +141,19 @@ class ExampleRobolectricTest {
         ) as FareCalculationResult.Valid
 
         val cfg = repository.fareConfig.first()
-        val ticket = repository.issueTicket(calc, 3L, 6L, cfg).getOrThrow()
+        val ticket = repository.issueTicket(calc, sanFernando.placeId, iba.placeId, cfg).getOrThrow()
         assertTrue(ticket.ticketNumber.startsWith("BF-"))
 
         val json = repository.exportBackupJson().getOrThrow()
         val preview = BackupSerializer.parseAndValidate(json).getOrThrow()
         assertEquals(1, preview.ticketsCount)
-        assertTrue(preview.terminalsCount > 0)
+        assertEquals(2, preview.terminalsCount)
 
         // Tamper with JSON and verify checksum fails
-        val tampered = json.replace("195.00", "999.00")
+        val tampered = json.replace("432.00", "999.00")
         assertTrue(BackupSerializer.parseAndValidate(tampered).isFailure)
 
         // Add another route and verify restore brings back exact snapshot
-        val places = repository.allPlaces.first()
         repository.saveRoute(
             editingRouteId = null,
             routeCode = "TEST-1",
@@ -124,8 +163,8 @@ class ExampleRobolectricTest {
             pesoPerKmRate = null,
             isActive = true,
             stops = listOf(
-                RouteStopDraft(placeId = places[0].placeId, placeName = places[0].placeName, routeKmPosition = BigDecimal("0")),
-                RouteStopDraft(placeId = places[1].placeId, placeName = places[1].placeName, routeKmPosition = BigDecimal("25"))
+                RouteStopDraft(placeId = sanFernando.placeId, placeName = sanFernando.placeName, routeKmPosition = sanFernando.registeredKm),
+                RouteStopDraft(placeId = iba.placeId, placeName = iba.placeName, routeKmPosition = iba.registeredKm)
             )
         ).getOrThrow()
 
@@ -145,21 +184,27 @@ class ExampleRobolectricTest {
         val persisted = repository.fareConfig.first()
         assertEquals(BigDecimal("0.40"), persisted.discountPerKm)
 
+        val places = repository.allPlaces.first()
+        val sanFernando = places.first { it.placeName == "San Fernando" } // 131 KM
+        val iba = places.first { it.placeName == "Iba" } // 275 KM
+        val route = repository.allRoutes.first().first { it.route.routeCode == "CAL-IBA" }
+
         val calc = FareCalculatorEngine.calculate(
             FareCalculationInput(
-                routeId = 1L,
-                routeName = "Pasay City – Lingayen",
-                originPlaceId = 3L,
-                originName = "Dau",
-                originSequence = 2,
-                originKm = BigDecimal("90.00"),
-                destinationPlaceId = 6L,
-                destinationName = "Lingayen",
-                destinationSequence = 5,
-                destinationKm = BigDecimal("220.00"),
+                routeId = route.route.routeId,
+                routeName = route.route.routeName,
+                originPlaceId = sanFernando.placeId,
+                originName = sanFernando.placeName,
+                originSequence = 4,
+                originKm = sanFernando.registeredKm,
+                destinationPlaceId = iba.placeId,
+                destinationName = iba.placeName,
+                destinationSequence = 71,
+                destinationKm = iba.registeredKm,
                 effectiveRatePerKm = BigDecimal("1.50"),
                 usesCustomRouteRate = false,
                 minimumFare = persisted.minimumFare,
+                minimumKm = persisted.minimumKm,
                 roundingMethod = persisted.roundingMethod,
                 passengerCategoryName = "Discounted",
                 isDiscountApplied = true,
@@ -168,9 +213,9 @@ class ExampleRobolectricTest {
             )
         ) as FareCalculationResult.Valid
 
-        // 130 KM * (1.50 - 0.40) = 143.00
-        assertEquals(BigDecimal("143.00"), calc.totalAmount)
-        val ticket = repository.issueTicket(calc, 3L, 6L, persisted).getOrThrow()
+        // 144 KM * (1.50 - 0.40 = 1.10) = 158.40 -> rounds .40 down to 158.00
+        assertEquals(BigDecimal("158.00"), calc.totalAmount)
+        val ticket = repository.issueTicket(calc, sanFernando.placeId, iba.placeId, persisted).getOrThrow()
         assertEquals("Discounted", ticket.passengerCategoryName)
         assertTrue(ticket.discountSummarySnapshot.contains("0.40/KM"))
     }
@@ -179,7 +224,10 @@ class ExampleRobolectricTest {
     fun `trip grouping tracks all tickets per trip, calculates total gross, and preserves trips in backup`() = runTest {
         repository.ensureInitialized()
         val cfg = repository.fareConfig.first()
-        val route = repository.allRoutes.first().first()
+        val route = repository.allRoutes.first().first { it.route.routeCode == "CAL-IBA" }
+        val places = repository.allPlaces.first()
+        val sanFernando = places.first { it.placeName == "San Fernando" }
+        val iba = places.first { it.placeName == "Iba" }
 
         // Create two trips linked to route
         val tripAId = repository.saveTrip(null, "Trip Alpha", routeId = route.route.routeId, notes = "Morning bus").getOrThrow()
@@ -189,17 +237,18 @@ class ExampleRobolectricTest {
             FareCalculationInput(
                 routeId = route.route.routeId,
                 routeName = route.route.routeName,
-                originPlaceId = 3L,
-                originName = "Dau",
-                originSequence = 2,
-                originKm = BigDecimal("90.00"),
-                destinationPlaceId = 6L,
-                destinationName = "Lingayen",
-                destinationSequence = 5,
-                destinationKm = BigDecimal("220.00"),
-                effectiveRatePerKm = BigDecimal("1.50"),
+                originPlaceId = sanFernando.placeId,
+                originName = sanFernando.placeName,
+                originSequence = 4,
+                originKm = sanFernando.registeredKm,
+                destinationPlaceId = iba.placeId,
+                destinationName = iba.placeName,
+                destinationSequence = 71,
+                destinationKm = iba.registeredKm,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
                 usesCustomRouteRate = false,
                 minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
                 roundingMethod = cfg.roundingMethod,
                 passengerCategoryName = "Regular",
                 isDiscountApplied = false,
@@ -212,17 +261,18 @@ class ExampleRobolectricTest {
             FareCalculationInput(
                 routeId = route.route.routeId,
                 routeName = route.route.routeName,
-                originPlaceId = 3L,
-                originName = "Dau",
-                originSequence = 2,
-                originKm = BigDecimal("90.00"),
-                destinationPlaceId = 6L,
-                destinationName = "Lingayen",
-                destinationSequence = 5,
-                destinationKm = BigDecimal("220.00"),
-                effectiveRatePerKm = BigDecimal("1.50"),
+                originPlaceId = sanFernando.placeId,
+                originName = sanFernando.placeName,
+                originSequence = 4,
+                originKm = sanFernando.registeredKm,
+                destinationPlaceId = iba.placeId,
+                destinationName = iba.placeName,
+                destinationSequence = 71,
+                destinationKm = iba.registeredKm,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
                 usesCustomRouteRate = false,
                 minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
                 roundingMethod = cfg.roundingMethod,
                 passengerCategoryName = "Regular",
                 isDiscountApplied = false,
@@ -231,9 +281,9 @@ class ExampleRobolectricTest {
             )
         ) as FareCalculationResult.Valid
 
-        val t1 = repository.issueTicket(calc1, 3L, 6L, cfg, tripId = tripAId).getOrThrow()
-        val t2 = repository.issueTicket(calc2, 3L, 6L, cfg, tripId = tripAId).getOrThrow()
-        val t3 = repository.issueTicket(calc1, 3L, 6L, cfg, tripId = tripBId).getOrThrow()
+        val t1 = repository.issueTicket(calc1, sanFernando.placeId, iba.placeId, cfg, tripId = tripAId).getOrThrow()
+        val t2 = repository.issueTicket(calc2, sanFernando.placeId, iba.placeId, cfg, tripId = tripAId).getOrThrow()
+        val t3 = repository.issueTicket(calc1, sanFernando.placeId, iba.placeId, cfg, tripId = tripBId).getOrThrow()
 
         assertEquals(tripAId, t1.tripId)
         assertEquals("Trip Alpha", t1.tripNameSnapshot)
@@ -287,230 +337,38 @@ class ExampleRobolectricTest {
     fun `express registered km saves on place, preserves in backup, and records express ticket`() = runTest {
         repository.ensureInitialized()
         val cfg = repository.fareConfig.first()
+        val places = repository.allPlaces.first()
+        val calambaStop = places.first { it.placeName == "Calamba / Turbina / Sta. Rosa" }
+        val ibaStop = places.first { it.placeName == "Iba" }
+        val route = repository.allRoutes.first().first { it.route.routeCode == "CAL-IBA" }
 
+        // Update Iba with Express Registered KM = 312 (while regular stays 275)
         repository.savePlace(
-            editingId = null,
-            placeName = "Express Hub North",
-            registeredKm = BigDecimal("120.00"),
-            expressRegisteredKm = BigDecimal("95.00"),
-            description = "SCTEX shortcut",
+            editingId = ibaStop.placeId,
+            placeName = ibaStop.placeName,
+            registeredKm = ibaStop.registeredKm,
+            expressRegisteredKm = BigDecimal("312.00"),
+            description = "Express via SCTEX/NLEX",
             isActive = true
         ).getOrThrow()
 
-        val savedPlace = repository.allPlaces.first().first { it.placeName == "Express Hub North" }
-        assertEquals(BigDecimal("120.00"), savedPlace.registeredKm)
-        assertEquals(BigDecimal("95.00"), savedPlace.expressRegisteredKm)
+        val savedIba = repository.allPlaces.first().first { it.placeId == ibaStop.placeId }
+        assertEquals(BigDecimal("275.00"), savedIba.registeredKm.setScale(2))
+        assertEquals(BigDecimal("312.00"), savedIba.expressRegisteredKm?.setScale(2))
 
-        // Regular vs Express distance using the express KM
         val expressCalc = FareCalculatorEngine.calculate(
             FareCalculationInput(
-                routeId = 1L,
-                routeName = "Pasay City – Lingayen",
-                originPlaceId = 1L,
-                originName = "Pasay City",
-                originSequence = 0,
-                originKm = BigDecimal("0.00"),
-                destinationPlaceId = savedPlace.placeId,
-                destinationName = savedPlace.placeName,
-                destinationSequence = 1,
-                destinationKm = savedPlace.expressRegisteredKm!!,
-                effectiveRatePerKm = cfg.defaultPesoPerKm,
-                usesCustomRouteRate = false,
-                minimumFare = cfg.minimumFare,
-                minimumKm = cfg.minimumKm,
-                roundingMethod = cfg.roundingMethod,
-                passengerCategoryName = "Regular",
-                isDiscountApplied = false,
-                discountPerKm = cfg.discountPerKm,
-                isExpressMode = true,
-                passengerCount = 1
-            )
-        ) as FareCalculationResult.Valid
-
-        assertEquals(BigDecimal("95.00"), expressCalc.distanceKm)
-        assertTrue(expressCalc.isExpressMode)
-
-        val expressTicket = repository.issueTicket(expressCalc, 1L, savedPlace.placeId, cfg).getOrThrow()
-        assertTrue(expressTicket.isExpress)
-
-        val backupJson = repository.exportBackupJson().getOrThrow()
-        val preview = BackupSerializer.parseAndValidate(backupJson).getOrThrow()
-        repository.restoreFromBackup(preview.payload).getOrThrow()
-
-        val restoredPlace = repository.allPlaces.first().first { it.placeName == "Express Hub North" }
-        assertEquals(BigDecimal("95.00"), restoredPlace.expressRegisteredKm)
-        val restoredTicket = repository.allTickets.first().first { it.ticketNumber == expressTicket.ticketNumber }
-        assertTrue(restoredTicket.isExpress)
-    }
-
-    @Test
-    fun `terminals order route stops lowest to highest or highest to lowest and calculate bidirectional fares`() = runTest {
-        repository.ensureInitialized()
-        val cfg = repository.fareConfig.first()
-
-        repository.saveTerminal(
-            editingId = null,
-            terminalName = "South Hub Zero",
-            registeredKm = BigDecimal("00"),
-            description = "Low KM terminal",
-            isActive = true
-        ).getOrThrow()
-        repository.saveTerminal(
-            editingId = null,
-            terminalName = "North Peak Hub",
-            registeredKm = BigDecimal("300"),
-            description = "High KM terminal",
-            isActive = true
-        ).getOrThrow()
-
-        val terminals = repository.allTerminals.first()
-        val lowTerm = terminals.first { it.terminalName == "South Hub Zero" }
-        val highTerm = terminals.first { it.terminalName == "North Peak Hub" }
-
-        val dau = repository.allPlaces.first().first { it.placeName == "Dau" }
-        val tarlac = repository.allPlaces.first().first { it.placeName == "Tarlac City" }
-
-        // Ascending route (0 -> 300): passing places in reverse order should auto-sort Lowest -> Highest
-        val ascRouteId = repository.saveRoute(
-            editingRouteId = null,
-            routeCode = "ASC-01",
-            routeName = "South to North",
-            startTerminalId = lowTerm.terminalId,
-            endTerminalId = highTerm.terminalId,
-            pesoPerKmRate = null,
-            isActive = true,
-            stops = listOf(
-                RouteStopDraft(placeId = tarlac.placeId, placeName = tarlac.placeName, routeKmPosition = tarlac.registeredKm),
-                RouteStopDraft(placeId = dau.placeId, placeName = dau.placeName, routeKmPosition = dau.registeredKm)
-            )
-        ).getOrThrow()
-
-        // Descending route (300 -> 0): passing places in ascending order should auto-sort Highest -> Lowest
-        val descRouteId = repository.saveRoute(
-            editingRouteId = null,
-            routeCode = "DESC-01",
-            routeName = "North to South",
-            startTerminalId = highTerm.terminalId,
-            endTerminalId = lowTerm.terminalId,
-            pesoPerKmRate = null,
-            isActive = true,
-            stops = listOf(
-                RouteStopDraft(placeId = dau.placeId, placeName = dau.placeName, routeKmPosition = dau.registeredKm),
-                RouteStopDraft(placeId = tarlac.placeId, placeName = tarlac.placeName, routeKmPosition = tarlac.registeredKm)
-            )
-        ).getOrThrow()
-
-        val allRoutes = repository.allRoutes.first()
-        val ascRoute = allRoutes.first { it.route.routeId == ascRouteId }
-        val descRoute = allRoutes.first { it.route.routeId == descRouteId }
-
-        assertEquals(
-            listOf("South Hub Zero", "Dau", "Tarlac City", "North Peak Hub"),
-            ascRoute.orderedStops.map { it.stopName }
-        )
-        assertTrue(!ascRoute.isDescendingOrder)
-
-        assertEquals(
-            listOf("North Peak Hub", "Tarlac City", "Dau", "South Hub Zero"),
-            descRoute.orderedStops.map { it.stopName }
-        )
-        assertTrue(descRoute.isDescendingOrder)
-
-        // Protecting in-use terminal from deletion
-        assertTrue(repository.deleteTerminal(lowTerm.terminalId).isFailure)
-
-        // Fare calculation on descending route (Tarlac 145 KM -> Dau 90 KM, sequence 2 -> 3)
-        val tarlacStop = descRoute.orderedStops[1]
-        val dauStop = descRoute.orderedStops[2]
-        val descCalc = FareCalculatorEngine.calculate(
-            FareCalculationInput(
-                routeId = descRouteId,
-                routeName = descRoute.route.routeName,
-                originPlaceId = tarlacStop.effectivePlaceOrTerminalRefId,
-                originName = tarlacStop.stopName,
-                originSequence = tarlacStop.stop.stopSequence,
-                originKm = tarlacStop.stop.routeKmPosition,
-                destinationPlaceId = dauStop.effectivePlaceOrTerminalRefId,
-                destinationName = dauStop.stopName,
-                destinationSequence = dauStop.stop.stopSequence,
-                destinationKm = dauStop.stop.routeKmPosition,
-                effectiveRatePerKm = cfg.defaultPesoPerKm,
-                usesCustomRouteRate = false,
-                minimumFare = cfg.minimumFare,
-                minimumKm = cfg.minimumKm,
-                roundingMethod = cfg.roundingMethod,
-                passengerCategoryName = "Regular",
-                isDiscountApplied = false,
-                discountPerKm = cfg.discountPerKm,
-                passengerCount = 1
-            )
-        ) as FareCalculationResult.Valid
-
-        assertEquals(BigDecimal("40.00"), descCalc.distanceKm)
-        // 40 * 2.78 = 111.20 -> rounds .20 down to 111.00
-        assertEquals(BigDecimal("111.00"), descCalc.totalAmount)
-    }
-
-    @Test
-    fun `onboard passenger head count subtracts dropped passengers at To stop on ascending and descending routes`() = runTest {
-        repository.ensureInitialized()
-        val cfg = repository.fareConfig.first()
-
-        // Create Iba Terminal (275 KM, Express 312 KM) & Calamba Terminal (00 KM)
-        repository.saveTerminal(
-            editingId = null,
-            terminalName = "Calamba Terminal",
-            registeredKm = BigDecimal("00"),
-            description = "Origin hub",
-            isActive = true
-        ).getOrThrow()
-        repository.saveTerminal(
-            editingId = null,
-            terminalName = "Iba Terminal",
-            registeredKm = BigDecimal("275"),
-            expressRegisteredKm = BigDecimal("312"),
-            description = "Destination hub",
-            isActive = true
-        ).getOrThrow()
-
-        val terminals = repository.allTerminals.first()
-        val calambaTerm = terminals.first { it.terminalName == "Calamba Terminal" }
-        val ibaTerm = terminals.first { it.terminalName == "Iba Terminal" }
-        val dau = repository.allPlaces.first().first { it.placeName == "Dau" } // 90 KM
-        val tarlac = repository.allPlaces.first().first { it.placeName == "Tarlac City" } // 130 KM
-
-        val routeId = repository.saveRoute(
-            editingRouteId = null,
-            routeCode = "ZMB-01",
-            routeName = "Calamba Terminal – Iba Terminal",
-            startTerminalId = calambaTerm.terminalId,
-            endTerminalId = ibaTerm.terminalId,
-            pesoPerKmRate = null,
-            isActive = true,
-            stops = listOf(
-                RouteStopDraft(placeId = dau.placeId, placeName = dau.placeName, routeKmPosition = dau.registeredKm),
-                RouteStopDraft(placeId = tarlac.placeId, placeName = tarlac.placeName, routeKmPosition = tarlac.registeredKm)
-            )
-        ).getOrThrow()
-
-        val tripId = repository.saveTrip(null, "Morning Zambales", routeId = routeId).getOrThrow()
-        val route = repository.allRoutes.first().first { it.route.routeId == routeId }
-        val stops = route.orderedStops // [Calamba (00), Dau (90), Tarlac (130), Iba (275)]
-
-        // Express fare calculation from Calamba (00) to Iba (312 Express KM instead of 275 regular)
-        val expressCalc = FareCalculatorEngine.calculate(
-            FareCalculationInput(
-                routeId = routeId,
+                routeId = route.route.routeId,
                 routeName = route.route.routeName,
-                originPlaceId = stops[0].effectivePlaceOrTerminalRefId,
-                originName = stops[0].stopName,
-                originSequence = stops[0].stop.stopSequence,
-                originKm = stops[0].stop.routeKmPosition,
+                originPlaceId = calambaStop.placeId,
+                originName = calambaStop.placeName,
+                originSequence = 1,
+                originKm = calambaStop.registeredKm,
                 isOriginExpressKm = false,
-                destinationPlaceId = stops[3].effectivePlaceOrTerminalRefId,
-                destinationName = stops[3].stopName,
-                destinationSequence = stops[3].stop.stopSequence,
-                destinationKm = stops[3].expressRegisteredKm!!,
+                destinationPlaceId = savedIba.placeId,
+                destinationName = savedIba.placeName,
+                destinationSequence = 71,
+                destinationKm = savedIba.expressRegisteredKm!!,
                 isDestinationExpressKm = true,
                 effectiveRatePerKm = cfg.defaultPesoPerKm,
                 usesCustomRouteRate = false,
@@ -521,15 +379,175 @@ class ExampleRobolectricTest {
                 isDiscountApplied = false,
                 discountPerKm = cfg.discountPerKm,
                 isExpressMode = true,
-                passengerCount = 3
+                passengerCount = 1
             )
         ) as FareCalculationResult.Valid
 
-        assertEquals(BigDecimal("312.00"), expressCalc.destinationKm)
+        assertEquals(BigDecimal("312.00"), expressCalc.distanceKm.setScale(2))
+        assertTrue(expressCalc.isExpressMode)
         assertTrue(expressCalc.isDestinationExpressKm)
-        assertTrue(!expressCalc.isOriginExpressKm)
 
-        // Ticket 1: Calamba -> Tarlac City (3 pax)
+        val expressTicket = repository.issueTicket(expressCalc, calambaStop.placeId, savedIba.placeId, cfg).getOrThrow()
+        assertTrue(expressTicket.isExpress)
+
+        val backupJson = repository.exportBackupJson().getOrThrow()
+        val preview = BackupSerializer.parseAndValidate(backupJson).getOrThrow()
+        repository.restoreFromBackup(preview.payload).getOrThrow()
+
+        val restoredIba = repository.allPlaces.first().first { it.placeName == "Iba" }
+        assertEquals(BigDecimal("312.00"), restoredIba.expressRegisteredKm?.setScale(2))
+        val restoredTicket = repository.allTickets.first().first { it.ticketNumber == expressTicket.ticketNumber }
+        assertTrue(restoredTicket.isExpress)
+    }
+
+    @Test
+    fun `terminals order route stops lowest to highest or highest to lowest while excluding terminals from From and To stops`() = runTest {
+        repository.ensureInitialized()
+        val cfg = repository.fareConfig.first()
+
+        val terminals = repository.allTerminals.first()
+        val calambaTerm = terminals.first { it.terminalName == "Calamba Terminal" } // 00 KM
+        val ibaTerm = terminals.first { it.terminalName == "Iba Terminal" } // 275 KM
+
+        val places = repository.allPlaces.first()
+        val calambaPlace = places.first { it.placeName == "Calamba / Turbina / Sta. Rosa" } // 0 KM
+        val sanFernando = places.first { it.placeName == "San Fernando" } // 131 KM
+        val olongapo = places.first { it.placeName == "Olongapo" } // 193 KM
+        val ibaPlace = places.first { it.placeName == "Iba" } // 275 KM
+
+        // Ascending route (00 -> 275): passing places in reverse order should auto-sort Lowest -> Highest
+        // and allow boundary 0 KM & 275 KM places while excluding terminals from stops
+        val ascRouteId = repository.saveRoute(
+            editingRouteId = null,
+            routeCode = "CUSTOM-ASC",
+            routeName = "Calamba Express Asc",
+            startTerminalId = calambaTerm.terminalId,
+            endTerminalId = ibaTerm.terminalId,
+            pesoPerKmRate = null,
+            isActive = true,
+            stops = listOf(
+                RouteStopDraft(placeId = ibaPlace.placeId, placeName = ibaPlace.placeName, routeKmPosition = ibaPlace.registeredKm),
+                RouteStopDraft(placeId = sanFernando.placeId, placeName = sanFernando.placeName, routeKmPosition = sanFernando.registeredKm),
+                RouteStopDraft(placeId = calambaPlace.placeId, placeName = calambaPlace.placeName, routeKmPosition = calambaPlace.registeredKm)
+            )
+        ).getOrThrow()
+
+        // Descending route (275 -> 00): passing places in ascending order should auto-sort Highest -> Lowest
+        val descRouteId = repository.saveRoute(
+            editingRouteId = null,
+            routeCode = "CUSTOM-DESC",
+            routeName = "Iba Express Desc",
+            startTerminalId = ibaTerm.terminalId,
+            endTerminalId = calambaTerm.terminalId,
+            pesoPerKmRate = null,
+            isActive = true,
+            stops = listOf(
+                RouteStopDraft(placeId = calambaPlace.placeId, placeName = calambaPlace.placeName, routeKmPosition = calambaPlace.registeredKm),
+                RouteStopDraft(placeId = sanFernando.placeId, placeName = sanFernando.placeName, routeKmPosition = sanFernando.registeredKm),
+                RouteStopDraft(placeId = olongapo.placeId, placeName = olongapo.placeName, routeKmPosition = olongapo.registeredKm),
+                RouteStopDraft(placeId = ibaPlace.placeId, placeName = ibaPlace.placeName, routeKmPosition = ibaPlace.registeredKm)
+            )
+        ).getOrThrow()
+
+        val allRoutes = repository.allRoutes.first()
+        val ascRoute = allRoutes.first { it.route.routeId == ascRouteId }
+        val descRoute = allRoutes.first { it.route.routeId == descRouteId }
+
+        assertEquals(
+            listOf("Calamba / Turbina / Sta. Rosa", "San Fernando", "Iba"),
+            ascRoute.placeOnlyStops.map { it.stopName }
+        )
+        assertTrue(ascRoute.orderedStops.none { it.isTerminal })
+        assertFalse(ascRoute.isDescendingOrder)
+
+        assertEquals(
+            listOf("Iba", "Olongapo", "San Fernando", "Calamba / Turbina / Sta. Rosa"),
+            descRoute.placeOnlyStops.map { it.stopName }
+        )
+        assertTrue(descRoute.orderedStops.none { it.isTerminal })
+        assertTrue(descRoute.isDescendingOrder)
+
+        // Protecting in-use terminal from deletion
+        assertTrue(repository.deleteTerminal(calambaTerm.terminalId).isFailure)
+
+        // Fare calculation on descending route (Olongapo 193 KM -> San Fernando 131 KM = 62 KM)
+        val olongapoStop = descRoute.placeOnlyStops[1]
+        val sanFernandoStop = descRoute.placeOnlyStops[2]
+        val descCalc = FareCalculatorEngine.calculate(
+            FareCalculationInput(
+                routeId = descRouteId,
+                routeName = descRoute.route.routeName,
+                originPlaceId = olongapoStop.effectivePlaceOrTerminalRefId,
+                originName = olongapoStop.stopName,
+                originSequence = olongapoStop.stop.stopSequence,
+                originKm = olongapoStop.stop.routeKmPosition,
+                destinationPlaceId = sanFernandoStop.effectivePlaceOrTerminalRefId,
+                destinationName = sanFernandoStop.stopName,
+                destinationSequence = sanFernandoStop.stop.stopSequence,
+                destinationKm = sanFernandoStop.stop.routeKmPosition,
+                effectiveRatePerKm = cfg.defaultPesoPerKm,
+                usesCustomRouteRate = false,
+                minimumFare = cfg.minimumFare,
+                minimumKm = cfg.minimumKm,
+                roundingMethod = cfg.roundingMethod,
+                passengerCategoryName = "Regular",
+                isDiscountApplied = false,
+                discountPerKm = cfg.discountPerKm,
+                passengerCount = 1
+            )
+        ) as FareCalculationResult.Valid
+
+        assertEquals(BigDecimal("62.00"), descCalc.distanceKm.setScale(2))
+        // 62 * 2.78 = 172.36 -> rounds .36 down to 172.00
+        assertEquals(BigDecimal("172.00"), descCalc.totalAmount)
+    }
+
+    @Test
+    fun `onboard passenger head count subtracts dropped passengers at To stop and uses place express km`() = runTest {
+        repository.ensureInitialized()
+        val cfg = repository.fareConfig.first()
+
+        val terminals = repository.allTerminals.first()
+        val calambaTerm = terminals.first { it.terminalName == "Calamba Terminal" }
+        val ibaTerm = terminals.first { it.terminalName == "Iba Terminal" }
+        val places = repository.allPlaces.first()
+        val calambaPlace = places.first { it.placeName == "Calamba / Turbina / Sta. Rosa" } // 0 KM
+        val sanFernando = places.first { it.placeName == "San Fernando" } // 131 KM
+        val olongapo = places.first { it.placeName == "Olongapo" } // 193 KM
+        val ibaPlace = places.first { it.placeName == "Iba" } // 275 KM -> Express 312 KM
+
+        repository.savePlace(
+            editingId = ibaPlace.placeId,
+            placeName = ibaPlace.placeName,
+            registeredKm = ibaPlace.registeredKm,
+            expressRegisteredKm = BigDecimal("312.00"),
+            description = ibaPlace.description,
+            isActive = true
+        ).getOrThrow()
+
+        val routeId = repository.saveRoute(
+            editingRouteId = null,
+            routeCode = "ZMB-EXP",
+            routeName = "Calamba–Iba Express Corridor",
+            startTerminalId = calambaTerm.terminalId,
+            endTerminalId = ibaTerm.terminalId,
+            pesoPerKmRate = null,
+            isActive = true,
+            stops = listOf(
+                RouteStopDraft(placeId = calambaPlace.placeId, placeName = calambaPlace.placeName, routeKmPosition = calambaPlace.registeredKm),
+                RouteStopDraft(placeId = sanFernando.placeId, placeName = sanFernando.placeName, routeKmPosition = sanFernando.registeredKm),
+                RouteStopDraft(placeId = olongapo.placeId, placeName = olongapo.placeName, routeKmPosition = olongapo.registeredKm),
+                RouteStopDraft(placeId = ibaPlace.placeId, placeName = ibaPlace.placeName, routeKmPosition = ibaPlace.registeredKm)
+            )
+        ).getOrThrow()
+
+        val tripId = repository.saveTrip(null, "Morning Zambales", routeId = routeId).getOrThrow()
+        val route = repository.allRoutes.first().first { it.route.routeId == routeId }
+        val stops = route.placeOnlyStops // [Calamba / Turbina (0), San Fernando (131), Olongapo (193), Iba (275 / Exp 312)]
+        assertEquals(4, stops.size)
+        assertTrue(stops.none { it.isTerminal })
+
+        // Ticket 1: Calamba / Turbina -> Olongapo (3 pax)
         val t1Calc = FareCalculatorEngine.calculate(
             FareCalculationInput(
                 routeId = routeId,
@@ -552,7 +570,7 @@ class ExampleRobolectricTest {
         ) as FareCalculationResult.Valid
         repository.issueTicket(t1Calc, stops[0].effectivePlaceOrTerminalRefId, stops[2].effectivePlaceOrTerminalRefId, cfg, tripId).getOrThrow()
 
-        // Ticket 2: Calamba -> Dau (4 pax)
+        // Ticket 2: Calamba / Turbina -> San Fernando (4 pax)
         val t2Calc = FareCalculatorEngine.calculate(
             FareCalculationInput(
                 routeId = routeId,
@@ -575,7 +593,7 @@ class ExampleRobolectricTest {
         ) as FareCalculationResult.Valid
         repository.issueTicket(t2Calc, stops[0].effectivePlaceOrTerminalRefId, stops[1].effectivePlaceOrTerminalRefId, cfg, tripId).getOrThrow()
 
-        // Ticket 3: Dau -> Iba Terminal (2 pax, Express)
+        // Ticket 3: San Fernando -> Iba (2 pax, Express KM 312)
         val t3Calc = FareCalculatorEngine.calculate(
             FareCalculationInput(
                 routeId = routeId,
@@ -607,21 +625,21 @@ class ExampleRobolectricTest {
             isExpressMode = true
         )
 
-        // Calamba: +7 boarded -> 7 onboard
+        // Calamba / Turbina / Sta. Rosa: +7 boarded -> 7 onboard
         assertEquals(7, breakdown[0].remainingPassengers)
         assertEquals(7, breakdown[0].boardingCount)
         assertEquals(0, breakdown[0].droppingCount)
 
-        // Dau: -4 dropped (T2), +2 boarded (T3) -> 3 + 2 = 5 onboard
+        // San Fernando: -4 dropped (T2), +2 boarded (T3) -> 3 + 2 = 5 onboard
         assertEquals(5, breakdown[1].remainingPassengers)
         assertEquals(2, breakdown[1].boardingCount)
         assertEquals(4, breakdown[1].droppingCount)
 
-        // Tarlac City: -3 dropped (T1) -> 2 onboard
+        // Olongapo: -3 dropped (T1) -> 2 onboard
         assertEquals(2, breakdown[2].remainingPassengers)
         assertEquals(3, breakdown[2].droppingCount)
 
-        // Iba Terminal (Express KM 312): -2 dropped (T3) -> 0 onboard
+        // Iba (Express KM 312): -2 dropped (T3) -> 0 onboard
         assertEquals(0, breakdown[3].remainingPassengers)
         assertEquals(2, breakdown[3].droppingCount)
         assertEquals(BigDecimal("312.00"), breakdown[3].effectiveKm.setScale(2))
@@ -630,11 +648,11 @@ class ExampleRobolectricTest {
 
     @Test
     fun `github version comparison detects newer releases accurately`() {
-        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.9.0", "v1.9.1"))
-        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.9.0", "v2.0.0"))
-        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.9.0", "v1.9.0"))
-        assertTrue(!com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.9.0", "v1.8.0"))
-        assertEquals("1.9.0", BuildConfig.VERSION_NAME)
-        assertEquals(10900, BuildConfig.VERSION_CODE)
+        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.10.0", "v1.10.1"))
+        assertTrue(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.10.0", "v2.0.0"))
+        assertFalse(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.10.0", "v1.10.0"))
+        assertFalse(com.example.domain.GitHubUpdateChecker.isRemoteNewer("1.10.0", "v1.9.0"))
+        assertEquals("1.10.0", BuildConfig.VERSION_NAME)
+        assertEquals(11000, BuildConfig.VERSION_CODE)
     }
 }

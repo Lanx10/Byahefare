@@ -671,7 +671,7 @@ private fun RecentRoutesCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${routeWithStops.orderedStops.size} stops • ${MoneyFormatter.formatKm(routeWithStops.route.totalDistanceKm)}",
+                                text = "${routeWithStops.placeOnlyStops.size} stops • ${MoneyFormatter.formatKm(routeWithStops.route.totalDistanceKm)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

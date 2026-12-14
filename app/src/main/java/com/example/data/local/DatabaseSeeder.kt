@@ -6,12 +6,99 @@ import java.math.BigDecimal
 
 object DatabaseSeeder {
 
+    private val LEGACY_EXAMPLE_PLACE_NAMES = setOf(
+        "Dau",
+        "Tarlac City",
+        "Urdaneta",
+        "Alabang",
+        "Calamba",
+        "Lipa City"
+    )
+
+    private val OFFICIAL_REGISTERED_PLACES: List<Pair<String, String>> = listOf(
+        "0.00" to "Calamba / Turbina / Sta. Rosa",
+        "53.00" to "Pasay / Buendia / Magallanes",
+        "62.00" to "Camachile / Balintawak",
+        "131.00" to "San Fernando",
+        "137.00" to "Bacolor",
+        "140.00" to "Betis",
+        "142.00" to "Guagua",
+        "145.00" to "Sta. Monica / Sto. Tomas / Concepcion",
+        "150.00" to "Pasbul",
+        "151.00" to "Remedius / Mircur",
+        "153.00" to "Sta. Cruz Lubao",
+        "155.00" to "Palcaragan",
+        "156.00" to "Sn. Roque / Double",
+        "157.00" to "Luacpao",
+        "159.00" to "Sn. Isidro",
+        "160.00" to "Prado Sionco",
+        "161.00" to "Prado Saba",
+        "162.00" to "Balsic",
+        "164.00" to "Daang Bago",
+        "165.00" to "Layac",
+        "166.00" to "Dinalupian",
+        "169.00" to "Luacan",
+        "171.00" to "Sagu / Cono",
+        "172.00" to "Sn. Benito",
+        "173.00" to "Magsaysay / Colo",
+        "174.00" to "Naparing",
+        "175.00" to "Happy Valley",
+        "177.00" to "Pinulot / Casa Bonita",
+        "178.00" to "San Pablo / Sacrifice",
+        "179.00" to "Roosevelt",
+        "180.00" to "Pitong Gatang",
+        "181.00" to "Tipo",
+        "184.00" to "Bangal",
+        "187.00" to "N. Cabalan / Calapati",
+        "193.00" to "Olongapo",
+        "198.00" to "Barreto",
+        "199.00" to "Matain",
+        "201.00" to "Calapuan",
+        "203.00" to "Calapandayan",
+        "204.00" to "Subic",
+        "206.00" to "Manggahan",
+        "208.00" to "Aningway",
+        "210.00" to "Pamatawan",
+        "212.00" to "Castillejos",
+        "216.00" to "Nagbunga",
+        "217.00" to "Sto. Domingo",
+        "219.00" to "San Marcilino",
+        "220.00" to "Limasin",
+        "223.00" to "Loong",
+        "227.00" to "San Antonio",
+        "229.00" to "San Miguel",
+        "231.00" to "Beddeng",
+        "236.00" to "San Narciso",
+        "240.00" to "San Felipe",
+        "241.00" to "Sindol",
+        "246.00" to "Maloma",
+        "247.00" to "Anonang",
+        "248.00" to "Longos",
+        "251.00" to "Cabangan",
+        "253.00" to "Sta. Rita",
+        "255.00" to "Apo-Apo",
+        "256.00" to "Sapang Bato",
+        "257.00" to "Mabanglit",
+        "258.00" to "Panan",
+        "261.00" to "Binaliktad",
+        "263.00" to "Porac",
+        "265.00" to "Bucao",
+        "268.00" to "Carael",
+        "269.00" to "Botolan",
+        "271.00" to "Bangcal / Cauayan",
+        "275.00" to "Iba"
+    )
+
     suspend fun seedIfEmpty(database: AppDatabase) {
         val configDao = database.fareConfigDao()
         val categoryDao = database.passengerCategoryDao()
         val terminalDao = database.terminalDao()
         val placeDao = database.placeDao()
+        val routeDao = database.routeDao()
+        val stopDao = database.routeStopDao()
+        val groupDao = database.routeGroupDao()
         val tripDao = database.tripDao()
+        val ticketDao = database.ticketDao()
 
         if (configDao.getConfigSync() == null) {
             configDao.upsertConfig(
@@ -63,26 +150,32 @@ object DatabaseSeeder {
         }
 
         val existingPlaces = placeDao.getAllPlacesSync()
-        val existingTerminals = terminalDao.getAllTerminalsSync()
+        val existingTickets = ticketDao.getAllTicketsSync()
 
-        if (existingPlaces.isNotEmpty()) {
-            // Ensure sample terminals exist for upgraded DBs that didn't have terminals yet
+        // If an existing install still has only the old untouched example dataset (no tickets recorded),
+        // cleanly replace the example records with the real Calamba–Iba terminals, places, and routes.
+        val isUntouchedLegacyExampleSeed = existingPlaces.isNotEmpty() &&
+            existingTickets.isEmpty() &&
+            existingPlaces.all { it.placeName in LEGACY_EXAMPLE_PLACE_NAMES }
+
+        if (existingPlaces.isNotEmpty() && !isUntouchedLegacyExampleSeed) {
+            val existingTerminals = terminalDao.getAllTerminalsSync()
             if (existingTerminals.isEmpty()) {
                 val now = System.currentTimeMillis()
                 terminalDao.insertAll(
                     listOf(
                         TerminalEntity(
-                            terminalName = "Pasay Terminal",
+                            terminalName = "Calamba Terminal",
                             registeredKm = BigDecimal("0.00"),
-                            description = "Southern Metro Manila dispatch terminal",
+                            description = "Calamba origin dispatch terminal",
                             isActive = true,
                             createdAt = now,
                             updatedAt = now
                         ),
                         TerminalEntity(
-                            terminalName = "Lingayen Terminal",
-                            registeredKm = BigDecimal("220.00"),
-                            description = "Pangasinan Capitol provincial terminal",
+                            terminalName = "Iba Terminal",
+                            registeredKm = BigDecimal("275.00"),
+                            description = "Iba Zambales provincial terminal",
                             isActive = true,
                             createdAt = now,
                             updatedAt = now
@@ -92,7 +185,7 @@ object DatabaseSeeder {
             }
             if (tripDao.getAllTripsSync().isEmpty()) {
                 val now = System.currentTimeMillis()
-                val firstRoute = database.routeDao().getAllRoutesSync().firstOrNull()
+                val firstRoute = routeDao.getAllRoutesSync().firstOrNull()
                 tripDao.insertTrip(
                     TripEntity(
                         tripName = "Trip 1",
@@ -111,260 +204,125 @@ object DatabaseSeeder {
         }
 
         database.withTransaction {
+            if (isUntouchedLegacyExampleSeed) {
+                tripDao.deleteAll()
+                groupDao.deleteAllAssignments()
+                stopDao.deleteAll()
+                groupDao.deleteAllGroups()
+                routeDao.deleteAll()
+                placeDao.deleteAll()
+                terminalDao.deleteAll()
+            }
+
             val now = System.currentTimeMillis()
 
-            // Seed Terminals
-            val pasayTermId = terminalDao.insertTerminal(
+            // Seed Terminals (Calamba Terminal = 00 KM, Iba Terminal = 275 KM)
+            val calambaTermId = terminalDao.insertTerminal(
                 TerminalEntity(
-                    terminalName = "Pasay Terminal",
+                    terminalName = "Calamba Terminal",
                     registeredKm = BigDecimal("0.00"),
-                    description = "Southern Metro Manila provincial bus terminal hub",
-                    isActive = true,
-                    createdAt = now - 600_000,
-                    updatedAt = now - 600_000
-                )
-            )
-            val cubaoTermId = terminalDao.insertTerminal(
-                TerminalEntity(
-                    terminalName = "Cubao Terminal",
-                    registeredKm = BigDecimal("12.00"),
-                    description = "EDSA Araneta Northbound dispatch terminal",
-                    isActive = true,
-                    createdAt = now - 550_000,
-                    updatedAt = now - 550_000
-                )
-            )
-            val lingayenTermId = terminalDao.insertTerminal(
-                TerminalEntity(
-                    terminalName = "Lingayen Terminal",
-                    registeredKm = BigDecimal("220.00"),
-                    description = "Pangasinan Capitol provincial terminal",
-                    isActive = true,
-                    createdAt = now - 500_000,
-                    updatedAt = now - 500_000
-                )
-            )
-            val baguioTermId = terminalDao.insertTerminal(
-                TerminalEntity(
-                    terminalName = "Baguio Terminal",
-                    registeredKm = BigDecimal("254.00"),
-                    description = "Gov. Pack Road mountain terminal",
-                    isActive = true,
-                    createdAt = now - 450_000,
-                    updatedAt = now - 450_000
-                )
-            )
-            val pitxTermId = terminalDao.insertTerminal(
-                TerminalEntity(
-                    terminalName = "PITX Terminal",
-                    registeredKm = BigDecimal("0.00"),
-                    description = "Parañaque Integrated Terminal Exchange",
-                    isActive = true,
-                    createdAt = now - 400_000,
-                    updatedAt = now - 400_000
-                )
-            )
-            val batangasTermId = terminalDao.insertTerminal(
-                TerminalEntity(
-                    terminalName = "Batangas Pier Terminal",
-                    registeredKm = BigDecimal("102.00"),
-                    description = "Batangas Port Passenger Terminal",
-                    isActive = true,
-                    createdAt = now - 350_000,
-                    updatedAt = now - 350_000
-                )
-            )
-
-            // Seed Places (intermediate stops)
-            val dauId = placeDao.insertPlace(
-                PlaceEntity(
-                    placeName = "Dau",
-                    municipalityCity = "Mabalacat City",
-                    province = "Pampanga",
-                    registeredKm = BigDecimal("90.00"),
-                    description = "Dau Common Bus Terminal via NLEX",
-                    isActive = true,
-                    createdAt = now - 500_000,
-                    updatedAt = now - 500_000
-                )
-            )
-            val tarlacId = placeDao.insertPlace(
-                PlaceEntity(
-                    placeName = "Tarlac City",
-                    municipalityCity = "Tarlac City",
-                    province = "Tarlac",
-                    registeredKm = BigDecimal("130.00"),
-                    description = "Siesta / MacArthur Highway central junction",
-                    isActive = true,
-                    createdAt = now - 450_000,
-                    updatedAt = now - 450_000
-                )
-            )
-            val urdanetaId = placeDao.insertPlace(
-                PlaceEntity(
-                    placeName = "Urdaneta",
-                    municipalityCity = "Urdaneta City",
-                    province = "Pangasinan",
-                    registeredKm = BigDecimal("190.00"),
-                    description = "Urdaneta TPLEX Exit & Commercial Stop",
-                    isActive = true,
-                    createdAt = now - 400_000,
-                    updatedAt = now - 400_000
-                )
-            )
-            val alabangId = placeDao.insertPlace(
-                PlaceEntity(
-                    placeName = "Alabang",
-                    municipalityCity = "Muntinlupa City",
-                    province = "Metro Manila",
-                    registeredKm = BigDecimal("16.00"),
-                    description = "South Station / SLEX Alabang viaduct stop",
+                    description = "Calamba dispatch terminal (00 KM)",
                     isActive = true,
                     createdAt = now - 200_000,
                     updatedAt = now - 200_000
                 )
             )
-            val calambaId = placeDao.insertPlace(
-                PlaceEntity(
-                    placeName = "Calamba",
-                    municipalityCity = "Calamba City",
-                    province = "Laguna",
-                    registeredKm = BigDecimal("46.00"),
-                    description = "Turbina / Calamba Grand Terminal",
+            val ibaTermId = terminalDao.insertTerminal(
+                TerminalEntity(
+                    terminalName = "Iba Terminal",
+                    registeredKm = BigDecimal("275.00"),
+                    description = "Iba Zambales terminal (275 KM)",
                     isActive = true,
-                    createdAt = now - 150_000,
-                    updatedAt = now - 150_000
+                    createdAt = now - 190_000,
+                    updatedAt = now - 190_000
                 )
             )
-            val lipaId = placeDao.insertPlace(
-                PlaceEntity(
-                    placeName = "Lipa City",
-                    municipalityCity = "Lipa City",
-                    province = "Batangas",
-                    registeredKm = BigDecimal("74.00"),
-                    description = "SM Lipa / STAR Tollway exit terminal",
+
+            // Seed Official Registered Places (71 places from 0 KM to 275 KM)
+            val insertedPlaces = OFFICIAL_REGISTERED_PLACES.mapIndexed { index, (kmStr, placeName) ->
+                val km = BigDecimal(kmStr)
+                val ts = now - (OFFICIAL_REGISTERED_PLACES.size - index) * 1_000L
+                val placeId = placeDao.insertPlace(
+                    PlaceEntity(
+                        placeName = placeName,
+                        municipalityCity = "",
+                        province = "",
+                        registeredKm = km,
+                        expressRegisteredKm = null,
+                        description = "",
+                        isActive = true,
+                        createdAt = ts,
+                        updatedAt = ts
+                    )
+                )
+                placeId to km
+            }
+
+            // Route 1: Calamba Terminal (00 KM) -> Iba Terminal (275 KM) — Lowest to Highest KM
+            // Route stops contain Places ONLY so Terminals are never pickable in Calculator From/To
+            val calambaToIbaRouteId = routeDao.insertRoute(
+                RouteEntity(
+                    routeCode = "CAL-IBA",
+                    routeName = "Calamba Terminal – Iba Terminal",
+                    startTerminalId = calambaTermId,
+                    endTerminalId = ibaTermId,
+                    originName = "Calamba Terminal",
+                    destinationName = "Iba Terminal",
+                    totalDistanceKm = BigDecimal("275.00"),
+                    pesoPerKmRate = null,
                     isActive = true,
                     createdAt = now - 100_000,
                     updatedAt = now - 100_000
                 )
             )
+            stopDao.insertStops(
+                insertedPlaces.mapIndexed { index, (placeId, km) ->
+                    RouteStopEntity(
+                        routeId = calambaToIbaRouteId,
+                        placeId = placeId,
+                        terminalId = null,
+                        stopSequence = index + 1,
+                        routeKmPosition = km
+                    )
+                }
+            )
 
-            val routeDao = database.routeDao()
-            val stopDao = database.routeStopDao()
-            val groupDao = database.routeGroupDao()
-
-            // Route 1: Pasay Terminal (00) -> Lingayen Terminal (220) — Lowest to Highest KM
-            val route1Id = routeDao.insertRoute(
+            // Route 2: Iba Terminal (275 KM) -> Calamba Terminal (00 KM) — Highest to Lowest KM
+            val ibaToCalambaRouteId = routeDao.insertRoute(
                 RouteEntity(
-                    routeCode = "NLX-01",
-                    routeName = "Pasay City – Lingayen",
-                    startTerminalId = pasayTermId,
-                    endTerminalId = lingayenTermId,
-                    originName = "Pasay Terminal",
-                    destinationName = "Lingayen Terminal",
-                    totalDistanceKm = BigDecimal("220.00"),
+                    routeCode = "IBA-CAL",
+                    routeName = "Iba Terminal – Calamba Terminal",
+                    startTerminalId = ibaTermId,
+                    endTerminalId = calambaTermId,
+                    originName = "Iba Terminal",
+                    destinationName = "Calamba Terminal",
+                    totalDistanceKm = BigDecimal("275.00"),
                     pesoPerKmRate = null,
                     isActive = true,
-                    createdAt = now - 400_000,
-                    updatedAt = now - 400_000
+                    createdAt = now - 90_000,
+                    updatedAt = now - 90_000
                 )
             )
             stopDao.insertStops(
-                listOf(
-                    RouteStopEntity(routeId = route1Id, terminalId = pasayTermId, stopSequence = 1, routeKmPosition = BigDecimal("0.00")),
-                    RouteStopEntity(routeId = route1Id, placeId = dauId, stopSequence = 2, routeKmPosition = BigDecimal("90.00")),
-                    RouteStopEntity(routeId = route1Id, placeId = tarlacId, stopSequence = 3, routeKmPosition = BigDecimal("130.00")),
-                    RouteStopEntity(routeId = route1Id, placeId = urdanetaId, stopSequence = 4, routeKmPosition = BigDecimal("190.00")),
-                    RouteStopEntity(routeId = route1Id, terminalId = lingayenTermId, stopSequence = 5, routeKmPosition = BigDecimal("220.00"))
-                )
-            )
-
-            // Route 2: Lingayen Terminal (220) -> Pasay Terminal (00) — Highest to Lowest KM
-            val route2ReturnId = routeDao.insertRoute(
-                RouteEntity(
-                    routeCode = "NLX-01R",
-                    routeName = "Lingayen – Pasay (Return)",
-                    startTerminalId = lingayenTermId,
-                    endTerminalId = pasayTermId,
-                    originName = "Lingayen Terminal",
-                    destinationName = "Pasay Terminal",
-                    totalDistanceKm = BigDecimal("220.00"),
-                    pesoPerKmRate = null,
-                    isActive = true,
-                    createdAt = now - 350_000,
-                    updatedAt = now - 350_000
-                )
-            )
-            stopDao.insertStops(
-                listOf(
-                    RouteStopEntity(routeId = route2ReturnId, terminalId = lingayenTermId, stopSequence = 1, routeKmPosition = BigDecimal("220.00")),
-                    RouteStopEntity(routeId = route2ReturnId, placeId = urdanetaId, stopSequence = 2, routeKmPosition = BigDecimal("190.00")),
-                    RouteStopEntity(routeId = route2ReturnId, placeId = tarlacId, stopSequence = 3, routeKmPosition = BigDecimal("130.00")),
-                    RouteStopEntity(routeId = route2ReturnId, placeId = dauId, stopSequence = 4, routeKmPosition = BigDecimal("90.00")),
-                    RouteStopEntity(routeId = route2ReturnId, terminalId = pasayTermId, stopSequence = 5, routeKmPosition = BigDecimal("0.00"))
-                )
-            )
-
-            // Route 3: Cubao Terminal (12) -> Baguio Terminal (254)
-            val route3Id = routeDao.insertRoute(
-                RouteEntity(
-                    routeCode = "NLX-02",
-                    routeName = "Cubao – Baguio City",
-                    startTerminalId = cubaoTermId,
-                    endTerminalId = baguioTermId,
-                    originName = "Cubao Terminal",
-                    destinationName = "Baguio Terminal",
-                    totalDistanceKm = BigDecimal("242.00"),
-                    pesoPerKmRate = null,
-                    isActive = true,
-                    createdAt = now - 300_000,
-                    updatedAt = now - 300_000
-                )
-            )
-            stopDao.insertStops(
-                listOf(
-                    RouteStopEntity(routeId = route3Id, terminalId = cubaoTermId, stopSequence = 1, routeKmPosition = BigDecimal("12.00")),
-                    RouteStopEntity(routeId = route3Id, placeId = dauId, stopSequence = 2, routeKmPosition = BigDecimal("90.00")),
-                    RouteStopEntity(routeId = route3Id, placeId = tarlacId, stopSequence = 3, routeKmPosition = BigDecimal("130.00")),
-                    RouteStopEntity(routeId = route3Id, placeId = urdanetaId, stopSequence = 4, routeKmPosition = BigDecimal("190.00")),
-                    RouteStopEntity(routeId = route3Id, terminalId = baguioTermId, stopSequence = 5, routeKmPosition = BigDecimal("254.00"))
-                )
-            )
-
-            // Route 4: PITX Terminal (00) -> Batangas Pier Terminal (102)
-            val route4Id = routeDao.insertRoute(
-                RouteEntity(
-                    routeCode = "SLX-01",
-                    routeName = "PITX – Batangas Pier",
-                    startTerminalId = pitxTermId,
-                    endTerminalId = batangasTermId,
-                    originName = "PITX Terminal",
-                    destinationName = "Batangas Pier Terminal",
-                    totalDistanceKm = BigDecimal("102.00"),
-                    pesoPerKmRate = null,
-                    isActive = true,
-                    createdAt = now - 200_000,
-                    updatedAt = now - 200_000
-                )
-            )
-            stopDao.insertStops(
-                listOf(
-                    RouteStopEntity(routeId = route4Id, terminalId = pitxTermId, stopSequence = 1, routeKmPosition = BigDecimal("0.00")),
-                    RouteStopEntity(routeId = route4Id, placeId = alabangId, stopSequence = 2, routeKmPosition = BigDecimal("16.00")),
-                    RouteStopEntity(routeId = route4Id, placeId = calambaId, stopSequence = 3, routeKmPosition = BigDecimal("46.00")),
-                    RouteStopEntity(routeId = route4Id, placeId = lipaId, stopSequence = 4, routeKmPosition = BigDecimal("74.00")),
-                    RouteStopEntity(routeId = route4Id, terminalId = batangasTermId, stopSequence = 5, routeKmPosition = BigDecimal("102.00"))
-                )
+                insertedPlaces.asReversed().mapIndexed { index, (placeId, km) ->
+                    RouteStopEntity(
+                        routeId = ibaToCalambaRouteId,
+                        placeId = placeId,
+                        terminalId = null,
+                        stopSequence = index + 1,
+                        routeKmPosition = km
+                    )
+                }
             )
 
             if (tripDao.getAllTripsSync().isEmpty()) {
                 tripDao.insertTrip(
                     TripEntity(
                         tripName = "Trip 1",
-                        routeId = route1Id,
-                        routeNameSnapshot = "Pasay City – Lingayen",
-                        startTerminalNameSnapshot = "Pasay Terminal",
-                        endTerminalNameSnapshot = "Lingayen Terminal",
+                        routeId = calambaToIbaRouteId,
+                        routeNameSnapshot = "Calamba Terminal – Iba Terminal",
+                        startTerminalNameSnapshot = "Calamba Terminal",
+                        endTerminalNameSnapshot = "Iba Terminal",
                         notes = "Default active trip",
                         isActive = true,
                         createdAt = now,
@@ -372,32 +330,6 @@ object DatabaseSeeder {
                     )
                 )
             }
-
-            val northGroupId = groupDao.insertGroup(
-                RouteGroupEntity(
-                    groupName = "Northern Luzon Routes",
-                    description = "Pangasinan, Tarlac, and Cordillera provincial corridors",
-                    createdAt = now - 300_000,
-                    updatedAt = now - 300_000
-                )
-            )
-            val southGroupId = groupDao.insertGroup(
-                RouteGroupEntity(
-                    groupName = "Southern Luzon Routes",
-                    description = "Laguna and Batangas SLEX / STAR corridor services",
-                    createdAt = now - 200_000,
-                    updatedAt = now - 200_000
-                )
-            )
-
-            groupDao.insertAssignments(
-                listOf(
-                    RouteGroupAssignmentEntity(groupId = northGroupId, routeId = route1Id),
-                    RouteGroupAssignmentEntity(groupId = northGroupId, routeId = route2ReturnId),
-                    RouteGroupAssignmentEntity(groupId = northGroupId, routeId = route3Id),
-                    RouteGroupAssignmentEntity(groupId = southGroupId, routeId = route4Id)
-                )
-            )
         }
     }
 }

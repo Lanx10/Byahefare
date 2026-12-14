@@ -52,11 +52,11 @@ jobs:
         run: |
           BASE_VER=$(grep -m1 -E '^## v[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md | sed -E 's/^## v([0-9]+\.[0-9]+\.[0-9]+).*/\1/' || true)
           if [ -z "$BASE_VER" ]; then
-            BASE_VER="1.9.0"
+            BASE_VER="1.10.0"
           fi
           BASE_CODE=$(grep -m1 -E 'versionCode = ciVersionCode \?: [0-9]+' app/build.gradle.kts | sed -E 's/.*\?: ([0-9]+).*/\1/' || true)
           if [ -z "$BASE_CODE" ]; then
-            BASE_CODE="10900"
+            BASE_CODE="11000"
           fi
           MAJOR_MINOR=$(echo "$BASE_VER" | awk -F. '{print $1 "." $2}')
           VERSION_NAME="${MAJOR_MINOR}.${{ github.run_number }}"

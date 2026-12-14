@@ -238,11 +238,20 @@ class TransitRepository(private val database: AppDatabase) {
             }
 
             val isDescending = startTerminal.registeredKm > endTerminal.registeredKm
-            val intermediatePlaces = stops.filter { !it.isTerminal && it.placeId != null }
+            val minBoundKm = minOf(startTerminal.registeredKm, endTerminal.registeredKm)
+            val maxBoundKm = maxOf(startTerminal.registeredKm, endTerminal.registeredKm)
+            val placeStops = stops.filter { !it.isTerminal && it.placeId != null }
+            require(placeStops.size >= 2) {
+                "Add at least 2 places for From and To stops in this route."
+            }
+
             val seenPlaceIds = mutableSetOf<Long>()
-            for (stop in intermediatePlaces) {
+            for (stop in placeStops) {
                 require(stop.routeKmPosition >= BigDecimal.ZERO) {
                     "Stop \"${stop.placeName}\" cannot have a negative kilometer position."
+                }
+                require(stop.routeKmPosition >= minBoundKm && stop.routeKmPosition <= maxBoundKm) {
+                    "Place \"${stop.placeName}\" (${stop.routeKmPosition} KM) must fall between ${minBoundKm.stripTrailingZeros().toPlainString()} KM and ${maxBoundKm.stripTrailingZeros().toPlainString()} KM."
                 }
                 val pid = stop.placeId!!
                 require(seenPlaceIds.add(pid)) {
@@ -250,37 +259,15 @@ class TransitRepository(private val database: AppDatabase) {
                 }
             }
 
-            val sortedIntermediate = if (isDescending) {
-                intermediatePlaces.sortedByDescending { it.routeKmPosition }
+            val sortedPlaces = if (isDescending) {
+                placeStops.sortedByDescending { it.routeKmPosition }
             } else {
-                intermediatePlaces.sortedBy { it.routeKmPosition }
+                placeStops.sortedBy { it.routeKmPosition }
             }
 
-            val assembled = buildList {
-                add(
-                    RouteStopDraft(
-                        placeId = null,
-                        terminalId = startTerminal.terminalId,
-                        placeName = startTerminal.terminalName,
-                        routeKmPosition = startTerminal.registeredKm,
-                        isTerminal = true
-                    )
-                )
-                addAll(sortedIntermediate)
-                add(
-                    RouteStopDraft(
-                        placeId = null,
-                        terminalId = endTerminal.terminalId,
-                        placeName = endTerminal.terminalName,
-                        routeKmPosition = endTerminal.registeredKm,
-                        isTerminal = true
-                    )
-                )
-            }
-
-            for (i in 1 until assembled.size) {
-                val prev = assembled[i - 1]
-                val curr = assembled[i]
+            for (i in 1 until sortedPlaces.size) {
+                val prev = sortedPlaces[i - 1]
+                val curr = sortedPlaces[i]
                 val validOrder = if (isDescending) {
                     curr.routeKmPosition < prev.routeKmPosition
                 } else {
@@ -294,31 +281,25 @@ class TransitRepository(private val database: AppDatabase) {
                     }
                 }
             }
-            assembled
+            sortedPlaces
         } else {
-            require(stops.size >= 2) { "A route must have at least 2 stops (origin and destination)." }
+            val placeOnly = stops.filter { !it.isTerminal && it.placeId != null }
+            require(placeOnly.size >= 2) { "A route must have at least 2 place stops (From and To)." }
             val seenPlaceIds = mutableSetOf<Long>()
-            val seenTerminalIds = mutableSetOf<Long>()
-            for (stop in stops) {
+            for (stop in placeOnly) {
                 require(stop.routeKmPosition >= BigDecimal.ZERO) {
                     "Stop \"${stop.placeName}\" cannot have a negative kilometer position."
                 }
-                if (stop.placeId != null) {
-                    require(seenPlaceIds.add(stop.placeId)) {
-                        "Duplicate stop \"${stop.placeName}\" detected. Each place can appear once in a route."
-                    }
-                }
-                if (stop.terminalId != null) {
-                    require(seenTerminalIds.add(stop.terminalId)) {
-                        "Duplicate terminal \"${stop.placeName}\" detected."
-                    }
+                val pid = stop.placeId!!
+                require(seenPlaceIds.add(pid)) {
+                    "Duplicate stop \"${stop.placeName}\" detected. Each place can appear once in a route."
                 }
             }
 
-            val isDescending = stops.first().routeKmPosition > stops.last().routeKmPosition
-            for (i in 1 until stops.size) {
-                val prev = stops[i - 1]
-                val curr = stops[i]
+            val isDescending = placeOnly.first().routeKmPosition > placeOnly.last().routeKmPosition
+            for (i in 1 until placeOnly.size) {
+                val prev = placeOnly[i - 1]
+                val curr = placeOnly[i]
                 val validOrder = if (isDescending) {
                     curr.routeKmPosition < prev.routeKmPosition
                 } else {
@@ -328,7 +309,7 @@ class TransitRepository(private val database: AppDatabase) {
                     "Invalid KM sequence between \"${prev.placeName}\" (${prev.routeKmPosition} KM) and \"${curr.placeName}\" (${curr.routeKmPosition} KM)."
                 }
             }
-            stops
+            placeOnly
         }
 
         val duplicateName = routeDao.findByNameIgnoreCase(cleanName)
@@ -336,11 +317,17 @@ class TransitRepository(private val database: AppDatabase) {
             throw IllegalArgumentException("A route named \"$cleanName\" already exists.")
         }
 
-        val originName = orderedStops.first().placeName
-        val destinationName = orderedStops.last().placeName
-        val totalDistance = orderedStops.last().routeKmPosition
-            .subtract(orderedStops.first().routeKmPosition)
-            .abs()
+        val routeStartTerminal = startTerminalId?.let { terminalDao.getTerminalById(it) }
+        val routeEndTerminal = endTerminalId?.let { terminalDao.getTerminalById(it) }
+        val originName = routeStartTerminal?.terminalName ?: orderedStops.first().placeName
+        val destinationName = routeEndTerminal?.terminalName ?: orderedStops.last().placeName
+        val totalDistance = if (routeStartTerminal != null && routeEndTerminal != null) {
+            routeEndTerminal.registeredKm.subtract(routeStartTerminal.registeredKm).abs()
+        } else {
+            orderedStops.last().routeKmPosition
+                .subtract(orderedStops.first().routeKmPosition)
+                .abs()
+        }
         val now = System.currentTimeMillis()
 
         database.withTransaction {

@@ -129,7 +129,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
         }
             ?: routes.firstOrNull { it.route.routeId == sel.routeId }
             ?: routes.firstOrNull()
-        val orderedStops = route?.orderedStops ?: emptyList()
+        val orderedStops = route?.placeOnlyStops ?: emptyList()
 
         val originStop = orderedStops.firstOrNull { it.stop.stopId == sel.originStopId }
             ?: orderedStops.firstOrNull()
@@ -256,7 +256,7 @@ class CalculatorViewModel(private val repository: TransitRepository) : ViewModel
     fun selectOriginStop(stopId: Long) {
         selectedOriginStopId.value = stopId
         val currentRoute = uiState.value.selectedRoute ?: return
-        val stops = currentRoute.orderedStops
+        val stops = currentRoute.placeOnlyStops
         val newOrigin = stops.firstOrNull { it.stop.stopId == stopId } ?: return
         val currentDest = stops.firstOrNull { it.stop.stopId == selectedDestinationStopId.value }
         if (currentDest == null || currentDest.stop.stopSequence <= newOrigin.stop.stopSequence) {

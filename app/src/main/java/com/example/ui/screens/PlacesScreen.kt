@@ -130,7 +130,7 @@ fun PlacesScreen(
                                     style = MaterialTheme.typography.headlineSmall
                                 )
                                 Text(
-                                    text = "${uiState.totalCount} terminals & stops registered offline",
+                                    text = "${uiState.totalCount} places registered offline",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

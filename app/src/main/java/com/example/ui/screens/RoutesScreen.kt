@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DepartureBoard
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,10 +71,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.PlaceEntity
 import com.example.data.local.RouteWithStops
@@ -83,6 +89,8 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.RouteStopTimeline
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TransitSearchBar
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
 import com.example.ui.theme.MonoCodeSmall
 import com.example.ui.theme.MonoMetricMedium
 import com.example.ui.viewmodel.RoutesUiState
@@ -267,7 +275,7 @@ private fun RouteCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val route = routeWithStops.route
-    val stops = routeWithStops.orderedStops
+    val stops = routeWithStops.placeOnlyStops
     val effectiveRate = route.pesoPerKmRate ?: defaultRate
     val isCustomRate = route.pesoPerKmRate != null
     val directionLabel = if (routeWithStops.isDescendingOrder) "High → Low KM" else "Low → High KM"
@@ -482,9 +490,14 @@ private fun RouteCard(
             }
 
             AnimatedVisibility(visible = expanded) {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Terminals: ${route.originName} → ${route.destinationName} (excluded from From/To)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     RouteStopTimeline(stops = stops)
                 }
             }
@@ -548,8 +561,8 @@ private fun RouteEditorDialog(
 
     val intermediateStops = remember(existing) {
         mutableStateListOf<EditableStopItem>().apply {
-            existing?.orderedStops
-                ?.filter { !it.isTerminal && it.place != null }
+            existing?.placeOnlyStops
+                ?.filter { it.place != null }
                 ?.forEach { swp ->
                     val place = swp.place!!
                     add(
@@ -565,7 +578,7 @@ private fun RouteEditorDialog(
 
     var startTerminalExpanded by remember { mutableStateOf(false) }
     var endTerminalExpanded by remember { mutableStateOf(false) }
-    var placeDropdownExpanded by remember { mutableStateOf(false) }
+    var showPlacePickerDialog by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
     val isDescending = startTerminal != null && endTerminal != null &&
@@ -591,9 +604,23 @@ private fun RouteEditorDialog(
         }
     }
 
-    val unusedPlaces = availablePlaces.filter { p ->
-        (p.isActive || intermediateStops.any { it.placeId == p.placeId }) &&
-            intermediateStops.none { it.placeId == p.placeId }
+    val unusedPlaces = remember(availablePlaces, intermediateStops.toList(), isDescending, startTerminal, endTerminal) {
+        val candidates = availablePlaces.filter { p ->
+            (p.isActive || intermediateStops.any { it.placeId == p.placeId }) &&
+                intermediateStops.none { it.placeId == p.placeId }
+        }
+        val inRange = if (startTerminal != null && endTerminal != null) {
+            val minKm = minOf(startTerminal.registeredKm, endTerminal.registeredKm)
+            val maxKm = maxOf(startTerminal.registeredKm, endTerminal.registeredKm)
+            candidates.filter { it.registeredKm in minKm..maxKm }
+        } else {
+            candidates
+        }
+        if (isDescending) {
+            inRange.sortedByDescending { it.registeredKm }
+        } else {
+            inRange.sortedBy { it.registeredKm }
+        }
     }
 
     val previewDistance = if (startTerminal != null && endTerminal != null) {
@@ -859,113 +886,104 @@ private fun RouteEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val totalStops = (if (startTerminal != null) 1 else 0) +
-                        intermediateStops.size +
-                        (if (endTerminal != null) 1 else 0)
                     Text(
-                        text = "Ordered Stops ($totalStops)",
+                        text = "Route Places for From/To (${intermediateStops.size})",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     Text(
-                        text = "Total: $previewDistance",
+                        text = "Corridor: $previewDistance",
                         style = MonoCodeSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
 
-                // Add Intermediate Place picker
-                ExposedDropdownMenuBox(
-                    expanded = placeDropdownExpanded,
-                    onExpandedChange = { placeDropdownExpanded = it }
+                if (startTerminal != null && endTerminal != null) {
+                    Text(
+                        text = "Terminals (${startTerminal.terminalName} → ${endTerminal.terminalName}) set direction only and are not included in From/To picks.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                // Add Place button (opens searchable pure-white picker)
+                OutlinedButton(
+                    onClick = { showPlacePickerDialog = true },
+                    enabled = unusedPlaces.isNotEmpty(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_intermediate_place_button")
                 ) {
-                    OutlinedButton(
-                        onClick = { placeDropdownExpanded = true },
-                        enabled = unusedPlaces.isNotEmpty(),
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        if (unusedPlaces.isEmpty()) "All places in range added"
+                        else "Add Stop from Registered Places (${unusedPlaces.size})"
+                    )
+                }
+
+                if (startTerminal != null && endTerminal != null && unusedPlaces.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            unusedPlaces.forEach { place ->
+                                val kmValue = if (place.registeredKm.compareTo(BigDecimal.ZERO) == 0) {
+                                    "00"
+                                } else {
+                                    place.registeredKm.stripTrailingZeros().toPlainString()
+                                }
+                                intermediateStops.add(
+                                    EditableStopItem(
+                                        placeId = place.placeId,
+                                        placeName = place.placeName,
+                                        kmText = kmValue
+                                    )
+                                )
+                            }
+                            sortIntermediateStopsByDirection()
+                            localError = null
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                            .testTag("add_intermediate_place_button")
+                            .testTag("add_all_places_in_range_button")
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            if (unusedPlaces.isEmpty()) "All registered places added"
-                            else "Add Stop from Registered Places"
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = placeDropdownExpanded)
-                    }
-
-                    ExposedDropdownMenu(
-                        expanded = placeDropdownExpanded,
-                        onDismissRequest = { placeDropdownExpanded = false },
-                        modifier = Modifier.background(Color.White)
-                    ) {
-                        unusedPlaces.forEach { place ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text("${place.placeName} (${MoneyFormatter.formatKm(place.registeredKm)})")
-                                },
-                                onClick = {
-                                    val kmValue = if (place.registeredKm.compareTo(BigDecimal.ZERO) == 0) {
-                                        "00"
-                                    } else {
-                                        place.registeredKm.stripTrailingZeros().toPlainString()
-                                    }
-                                    intermediateStops.add(
-                                        EditableStopItem(
-                                            placeId = place.placeId,
-                                            placeName = place.placeName,
-                                            kmText = kmValue
-                                        )
-                                    )
-                                    sortIntermediateStopsByDirection()
-                                    placeDropdownExpanded = false
-                                    localError = null
-                                }
-                            )
-                        }
+                        Text("Auto-Add All ${unusedPlaces.size} Places Between Terminals")
                     }
                 }
 
-                // Start Terminal Locked Preview Card
-                startTerminal?.let { start ->
+                // Terminal Reference Summary (Excluded from From/To)
+                if (startTerminal != null && endTerminal != null) {
                     Surface(
                         shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "1. ${start.terminalName}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Starting Terminal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
                             Text(
-                                text = MoneyFormatter.formatKm(start.registeredKm),
-                                style = MonoCodeSmall,
+                                text = "Terminals: ${startTerminal.terminalName} → ${endTerminal.terminalName}",
+                                style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Text(
+                                text = "${MoneyFormatter.formatKm(startTerminal.registeredKm)} → ${MoneyFormatter.formatKm(endTerminal.registeredKm)}",
+                                style = MonoCodeSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                     }
                 }
 
-                // Intermediate Places (Auto-ordered Lowest->Highest or Highest->Lowest)
+                // Pickable Places (Numbered 1..N, ordered Lowest->Highest or Highest->Lowest)
                 previewOrderedIntermediate.forEachIndexed { idx, item ->
                     val actualIndex = intermediateStops.indexOfFirst { it.placeId == item.placeId }
                     Surface(
@@ -985,7 +1003,7 @@ private fun RouteEditorDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${idx + if (startTerminal != null) 2 else 1}. ${item.placeName}",
+                                    text = "${idx + 1}. ${item.placeName}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f).padding(end = 4.dp)
@@ -1022,43 +1040,6 @@ private fun RouteEditorDialog(
                     }
                 }
 
-                // End Terminal Locked Preview Card
-                endTerminal?.let { end ->
-                    val endSeq = (if (startTerminal != null) 1 else 0) + previewOrderedIntermediate.size + 1
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "$endSeq. ${end.terminalName}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Ending Terminal",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            Text(
-                                text = MoneyFormatter.formatKm(end.registeredKm),
-                                style = MonoCodeSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
-                }
-
                 localError?.let { err ->
                     Text(
                         text = err,
@@ -1089,12 +1070,22 @@ private fun RouteEditorDialog(
                         localError = "Route name is required."
                         return@Button
                     }
+                    if (intermediateStops.size < 2) {
+                        localError = "Add at least 2 places for From and To stops in this route."
+                        return@Button
+                    }
 
+                    val minBoundKm = minOf(sTerm.registeredKm, eTerm.registeredKm)
+                    val maxBoundKm = maxOf(sTerm.registeredKm, eTerm.registeredKm)
                     val parsedIntermediate = mutableListOf<RouteStopDraft>()
                     for (item in intermediateStops) {
                         val km = item.kmText.trim().toBigDecimalOrNull()
                         if (km == null || km < BigDecimal.ZERO) {
                             localError = "Enter a valid non-negative KM for ${item.placeName}."
+                            return@Button
+                        }
+                        if (km < minBoundKm || km > maxBoundKm) {
+                            localError = "\"${item.placeName}\" (${MoneyFormatter.formatKm(km)}) must be between ${MoneyFormatter.formatKm(minBoundKm)} and ${MoneyFormatter.formatKm(maxBoundKm)}."
                             return@Button
                         }
                         parsedIntermediate.add(
@@ -1109,37 +1100,15 @@ private fun RouteEditorDialog(
                     }
 
                     val desc = sTerm.registeredKm > eTerm.registeredKm
-                    val sortedIntermediate = if (desc) {
+                    val sortedPlaces = if (desc) {
                         parsedIntermediate.sortedByDescending { it.routeKmPosition }
                     } else {
                         parsedIntermediate.sortedBy { it.routeKmPosition }
                     }
 
-                    val allPreview = buildList {
-                        add(
-                            RouteStopDraft(
-                                placeId = null,
-                                terminalId = sTerm.terminalId,
-                                placeName = sTerm.terminalName,
-                                routeKmPosition = sTerm.registeredKm,
-                                isTerminal = true
-                            )
-                        )
-                        addAll(sortedIntermediate)
-                        add(
-                            RouteStopDraft(
-                                placeId = null,
-                                terminalId = eTerm.terminalId,
-                                placeName = eTerm.terminalName,
-                                routeKmPosition = eTerm.registeredKm,
-                                isTerminal = true
-                            )
-                        )
-                    }
-
-                    for (i in 1 until allPreview.size) {
-                        val prev = allPreview[i - 1]
-                        val curr = allPreview[i]
+                    for (i in 1 until sortedPlaces.size) {
+                        val prev = sortedPlaces[i - 1]
+                        val curr = sortedPlaces[i]
                         val ok = if (desc) {
                             curr.routeKmPosition < prev.routeKmPosition
                         } else {
@@ -1163,7 +1132,7 @@ private fun RouteEditorDialog(
                         useCustomRate,
                         customRateText,
                         isActive,
-                        sortedIntermediate
+                        sortedPlaces
                     )
                 },
                 modifier = Modifier.testTag("save_route_button")
@@ -1174,6 +1143,138 @@ private fun RouteEditorDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancel")
+            }
+        }
+    )
+
+    if (showPlacePickerDialog) {
+        SearchableRoutePlacePickerDialog(
+            places = unusedPlaces,
+            onSelectPlace = { place ->
+                val kmValue = if (place.registeredKm.compareTo(BigDecimal.ZERO) == 0) {
+                    "00"
+                } else {
+                    place.registeredKm.stripTrailingZeros().toPlainString()
+                }
+                intermediateStops.add(
+                    EditableStopItem(
+                        placeId = place.placeId,
+                        placeName = place.placeName,
+                        kmText = kmValue
+                    )
+                )
+                sortIntermediateStopsByDirection()
+                localError = null
+                showPlacePickerDialog = false
+            },
+            onDismiss = { showPlacePickerDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun SearchableRoutePlacePickerDialog(
+    places: List<PlaceEntity>,
+    onSelectPlace: (PlaceEntity) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(places, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) places else places.filter { p ->
+            p.placeName.lowercase().contains(q) ||
+                MoneyFormatter.formatKm(p.registeredKm).lowercase().contains(q)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        titleContentColor = InkDark,
+        textContentColor = InkDark,
+        title = { Text("Add Place Stop", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search place name or KM...") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search place") },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White, MaterialTheme.shapes.small)
+                )
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = "No matching registered places found.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = InkMuted,
+                        modifier = Modifier.padding(vertical = 16.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filtered, key = { it.placeId }) { place ->
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = Color.White,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .clip(MaterialTheme.shapes.small)
+                                    .clickable { onSelectPlace(place) }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = place.placeName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = InkDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    Text(
+                                        text = MoneyFormatter.formatKm(place.registeredKm),
+                                        style = MonoCodeSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", fontWeight = FontWeight.Bold)
             }
         }
     )

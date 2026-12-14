@@ -48,6 +48,16 @@ data class LocalChangelogVersion(
 
 val BUILTIN_APP_CHANGELOG: List<LocalChangelogVersion> = listOf(
     LocalChangelogVersion(
+        version = "v1.10.0",
+        title = "Calamba–Iba 71 Places & Terminal-Free Calculator Picks",
+        highlights = listOf(
+            "Replaced old example data with the official 71 registered places (0 KM Calamba / Turbina / Sta. Rosa to 275 KM Iba).",
+            "Added Calamba Terminal (00 KM) and Iba Terminal (275 KM) with bidirectional CAL-IBA and IBA-CAL routes.",
+            "Excluded Terminals from Calculator From/To picks and passenger breakdown while preserving terminal-driven route ordering.",
+            "Added searchable place picker and one-tap Auto-Add places between terminals in Route Editor."
+        )
+    ),
+    LocalChangelogVersion(
         version = "v1.9.0",
         title = "Trip Route Title, Onboard Head Count & Searchable Stops",
         highlights = listOf(

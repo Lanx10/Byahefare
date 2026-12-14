@@ -48,12 +48,14 @@ class PlacesViewModel(private val repository: TransitRepository) : ViewModel() {
                 PlaceStatusFilter.ACTIVE -> place.isActive
                 PlaceStatusFilter.INACTIVE -> !place.isActive
             }
+            val kmLabel = place.registeredKm.stripTrailingZeros().toPlainString()
             val matchesQuery = trimmed.isEmpty() ||
                 place.placeName.lowercase().contains(trimmed) ||
+                kmLabel.contains(trimmed) ||
                 place.municipalityCity.lowercase().contains(trimmed) ||
                 place.province.lowercase().contains(trimmed)
             matchesStatus && matchesQuery
-        }
+        }.sortedWith(compareBy<PlaceEntity> { it.registeredKm }.thenBy { it.placeName })
         PlacesUiState(
             places = filtered,
             searchQuery = query,
